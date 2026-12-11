@@ -90,7 +90,7 @@ function carousel(state, firstOpen) {
       <button class="link" data-act="programs" data-activity="${s.a.id}">${icon("rows")} Tous mes programmes</button>`;
   }
   const dots = list.map((_, i) => `<i class="${i === slide ? "on" : ""}"></i>`).join("");
-  return `<div class="block carousel" id="carousel">
+  return `<div class="block carousel tone-${s.a.tone === "s" ? "s" : "o"}" id="carousel">
     <div class="row" style="align-items:flex-start">
       <button class="iconbtn arrow" data-act="slide" data-d="-1" aria-label="Programme précédent">${icon("back")}</button>
       <div class="grow slide-head">${head}</div>
@@ -107,7 +107,7 @@ function runCard(state, main) {
   const lim = runLimit(state.runs, today());
   const doneToday = state.runs.some((r) => r.date === today());
   const sub = lim ? `Limite du bloc : ${fmtKm(lim.km)} km par sortie` : "Note ta dernière sortie pour avoir un repère";
-  return `<div class="block"><div class="row"><div class="act-ico s">${icon("run")}</div><div class="grow"><div class="act-title">Course</div><p class="small muted">${sub}</p></div>${doneToday ? `<span class="chip">${icon("check")}Fait</span>` : ""}</div>
+  return `<div class="block tone-s"><div class="row"><div class="act-ico">${icon("run")}</div><div class="grow"><div class="act-title">Course</div><p class="small muted">${sub}</p></div>${doneToday ? `<span class="chip">${icon("check")}Fait</span>` : ""}</div>
     <button class="btn ${main && !doneToday ? "main" : "quiet"} wide" data-act="go" data-to="run">Noter une sortie</button></div>`;
 }
 

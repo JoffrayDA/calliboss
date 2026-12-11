@@ -310,3 +310,16 @@ p { margin: 0; }
 .feedrow .right .num { font-size: 18px; }
 .pic.s { color: var(--sky); }
 .pic svg.i { width: 22px; height: 22px; stroke-width: 1.8; }
+
+/* Cartes colorées de l'accueil : orange pour la calisthénie et la muscu, bleu ciel pour la course */
+.block.tone-o { --ink: var(--on-accent); --tone: var(--orange); background: var(--orange); color: var(--ink); }
+.block.tone-s { --ink: var(--on-sky); --tone: var(--sky); background: var(--sky); color: var(--ink); }
+.tone-o .muted, .tone-s .muted, .tone-o .eyebrow, .tone-s .eyebrow, .tone-o .link, .tone-s .link { color: var(--ink); opacity: 0.8; }
+.tone-o .btn, .tone-s .btn { background: var(--ink); color: var(--tone); box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25); }
+.tone-o .btn:active, .tone-s .btn:active { box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25); }
+.tone-o .iconbtn, .tone-s .iconbtn, .tone-o .act-ico, .tone-s .act-ico { background: rgba(0, 0, 0, 0.14); color: var(--ink); }
+.tone-o .pic, .tone-s .pic, .tone-o .pics .more, .tone-s .pics .more { background: rgba(255, 255, 255, 0.22); color: var(--ink); }
+.tone-o .pic svg .eq, .tone-s .pic svg .eq { stroke: var(--ink); opacity: 0.5; }
+.tone-o .dots i, .tone-s .dots i { background: rgba(0, 0, 0, 0.18); }
+.tone-o .dots i.on, .tone-s .dots i.on { background: var(--ink); }
+.tone-o .chip, .tone-s .chip { background: rgba(0, 0, 0, 0.14); color: var(--ink); }
