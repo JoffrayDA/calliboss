@@ -1,7 +1,8 @@
 // Reprise des données V1 (clé calliboss.v1 ou fichier d'export V1) vers le modèle V2.
 // Fonction pure : ne lit ni n'écrit aucun stockage, ne modifie pas son entrée.
 import { V1_DEFAULT } from "./v1-default.js";
-import { SCHEMA, clone, emptyState, entryFor } from "./model.js";
+import { SCHEMA, clone, emptyState, entryFor, sanitizeProgram } from "./model.js";
+import { ABS_PROGRAM } from "./library.js";
 
 const V1_PROGRAM_KEYS = ["name", "rounds", "restBetweenRounds", "warmup", "mobility", "cooldown", "exercises"];
 export const V1_PROGRAM_ID = "p_v1";
@@ -144,10 +145,42 @@ export function migrateV1(v1) {
   return s;
 }
 
+// Retouches du programme de base, une seule fois par état (settings.baseRev) :
+// plus de Superman à la maison (rowing sous une table), des crunchs à la place des relevés de genoux allongé,
+// des dips sur chaise puis des dips négatifs à la maison. Un mouvement remplacé change d'identifiant
+// (son historique reste à part) et la progression qui le pointait suit.
+export const BASE_REV = 1;
+const TABLE_ROW = (min, max) => ({ name: "Rowing sous une table", min, max, unit: "reps", tip: "Allongé sous une table solide, tire la poitrine vers le bord" });
+const PULL_ALTS = [TABLE_ROW(6, 10), TABLE_ROW(8, 12), TABLE_ROW(10, 15), TABLE_ROW(12, 20)];
+export function refreshBaseProgram(p, progress = {}) {
+  (p.exercises || []).forEach((ex) => {
+    (ex.ladder || []).forEach((k, i) => {
+      if (ex.id.endsWith("pull") && k.alt && /superman/i.test(k.alt.name)) k.alt = { ...PULL_ALTS[Math.min(i, PULL_ALTS.length - 1)] };
+      if (ex.id.endsWith("abs") && k.name === "Relevés de genoux allongé") {
+        const old = k.id;
+        Object.assign(k, { id: `${old}_crunch`, name: "Crunchs", min: 15, max: 25, unit: "reps", tip: "Bas du dos collé au sol, monte les épaules, souffle en haut" });
+        const pr = progress[ex.id];
+        if (pr && pr.step === old) pr.step = k.id;
+        if (pr && pr.also) pr.also = pr.also.map((id) => (id === old ? k.id : id));
+      }
+      if (ex.id.endsWith("dips") && k.name === "Dips sur banc" && !k.alt) k.alt = { name: "Dips sur chaise", min: 8, max: 15, unit: "reps", tip: "Mains sur le bord de la chaise, jambes tendues si trop facile" };
+      if (ex.id.endsWith("dips") && k.name.startsWith("Dips négatifs") && k.alt && k.alt.name === "Dips sur chaise") k.alt = { name: "Dips négatifs entre deux chaises", min: 3, max: 6, unit: "reps", tip: "Deux chaises solides calées contre un mur, descends en 5 s" };
+    });
+  });
+  return p;
+}
+export function refreshBase(s) {
+  if ((s.settings.baseRev || 0) >= BASE_REV) return s;
+  s.programs.forEach((p) => p.exercises.some((ex) => /^x_(pull|abs|dips)$/.test(ex.id)) && refreshBaseProgram(p, s.progress));
+  if (!s.programs.some((p) => p.name === ABS_PROGRAM.name)) s.programs.push(sanitizeProgram(ABS_PROGRAM, "cali"));
+  s.settings.baseRev = BASE_REV;
+  return s;
+}
+
 // Remet à niveau un état chargé (V1, V2 incomplet, fichier importé). Renvoie null si illisible.
 export function upgrade(data) {
   if (!data || typeof data !== "object") return null;
-  if (isV1(data)) return migrateV1(data);
+  if (isV1(data)) return refreshBase(migrateV1(data));
   if (data.schema !== SCHEMA || !Array.isArray(data.sessions)) return null;
   const base = emptyState();
   const s = Object.assign(base, data);
@@ -155,7 +188,7 @@ export function upgrade(data) {
   s.settings.goals = Object.assign(emptyState().settings.goals, (data.settings || {}).goals);
   s.settings.lastProgram = s.settings.lastProgram || {};
   s.profile = Object.assign({ avatar: "" }, data.profile);
-  return s;
+  return refreshBase(s);
 }
 
 // Rattrapage unique au moment où la V2 remplace la V1 : quelqu'un qui avait déjà ouvert la V2

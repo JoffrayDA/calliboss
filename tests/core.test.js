@@ -111,7 +111,7 @@ test("reprise V1 : programme perso et import", () => {
 test("séance : brouillon, validation, séries libres et charges", () => {
   const s = starterState();
   s.programs.push(instantiate(TEMPLATES.find((t) => t.name === "Full body A")));
-  const muscu = s.programs[1];
+  const muscu = s.programs[s.programs.length - 1];
   const d = draftFrom(s, muscu, "2026-10-13", "parc");
   assert.equal(d.entries.length, 4);
   assert.equal(d.entries[0].sets.length, 4);
@@ -160,7 +160,7 @@ test("paliers : proposition après deux séances au max, transition ajoutée d'o
   assert.equal(d.entries[1].tag, "extra");
   assert.equal(d.entries[1].name, "Tractions négatives");
   const home = draftFrom(s, p, "2026-10-05", "maison");
-  assert.equal(home.entries[0].name, "Superman au sol");
+  assert.equal(home.entries[0].name, "Rowing sous une table");
   // Paliers en plus : n'importe lesquels, dans l'ordre de l'échelle, sans doubler le palier actuel.
   const ex = p.exercises[0];
   s.progress[ex.id] = { step: ex.ladder[1].id, transition: null, also: [ex.ladder[3].id, ex.ladder[0].id, ex.ladder[1].id] };
@@ -253,4 +253,40 @@ test("compte : fiches aller-retour, fusion sans perte, téléphone vide sans eff
   assert.deepEqual(firstMerge(docs, {}, false), docs);
   const both = firstMerge({ ...fresh, ses_mine: "{}" }, docs, false);
   assert.ok(both.ses_mine && Object.keys(docs).every((id) => both[id] === docs[id]));
+});
+
+test("programme de base retouché : plus de Superman, crunchs, dips sur chaise, séance abdos", () => {
+  const s = upgrade(v1Fixture());
+  const p = findProgram(s, V1_PROGRAM_ID);
+  const json = JSON.stringify(p);
+  assert.ok(!json.includes("Superman"));
+  const abs = p.exercises.find((e) => e.id === "x_abs");
+  assert.equal(abs.ladder[1].name, "Crunchs");
+  assert.notEqual(abs.ladder[1].id, "k_abs_1", "mouvement remplacé : nouvel identifiant");
+  const dips = p.exercises.find((e) => e.id === "x_dips");
+  assert.equal(dips.ladder[0].alt.name, "Dips sur chaise");
+  assert.equal(dips.ladder[1].alt.name, "Dips négatifs entre deux chaises");
+  assert.ok(s.programs.some((x) => x.name === "Séance abdos" && x.exercises.length === 6 && x.exercises[0].min === 15));
+  // Une seule fois : retirer la séance abdos ne la fait pas revenir.
+  s.programs = s.programs.filter((x) => x.name !== "Séance abdos");
+  assert.ok(!upgrade(JSON.parse(JSON.stringify(s))).programs.some((x) => x.name === "Séance abdos"));
+});
+
+test("stats : semaines, totaux, progrès par mouvement", async () => {
+  const { weekly, totals, movements, improvement } = await import("../js/core/stats.js");
+  const s = starterState();
+  const t = today();
+  const line = (name, n) => ({ exId: null, stepId: null, name, unit: "reps", loaded: false, home: false, tag: "", sets: [{ n }, { n }] });
+  [-21, -14, -7, 0].forEach((d, i) => s.sessions.push({ id: `s${i}`, date: addDays(t, d), activity: "cali", programId: null, programName: "x", entries: [line("Pompes", 10 + i * 2), line("Crunchs", 20)] }));
+  s.runs.push({ date: t, km: 5, sec: 1800 });
+  const w = weekly(s, 4, t);
+  assert.equal(w.length, 4);
+  assert.equal(w[3].sessions, 1);
+  assert.equal(w[3].km, 5);
+  const tot = totals(s, t);
+  assert.equal(tot.sessions, 4);
+  assert.equal(tot.reps, 2 * (10 + 12 + 14 + 16) + 4 * 40);
+  const pompes = movements(s).find((m) => m.name === "Pompes");
+  assert.equal(pompes.best, 16);
+  assert.deepEqual(improvement(pompes), { from: 22, to: 30, pct: 36 });
 });

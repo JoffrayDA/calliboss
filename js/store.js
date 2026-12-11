@@ -1,7 +1,7 @@
 // État unique de l'app. Seul ce fichier modifie l'état et écrit dans localStorage.
 // Une action modifie, enregistre, puis prévient les abonnés (écran, envoi au groupe, copie de secours).
 import { today } from "./core/dates.js";
-import { clone, copyProgram, draftFrom, draftFromSession, entryFor, emptyState, extrasOf, findExercise, findProgram, freeDraft, hasLadder, levelOf, newId, programFromSession, sessionFrom, setsCount } from "./core/model.js";
+import { clone, copyProgram, draftFrom, draftFromSession, entryFor, emptyState, exerciseFromItem, extrasOf, findExercise, findProgram, freeDraft, hasLadder, levelOf, newId, programFromSession, sessionFrom, setsCount } from "./core/model.js";
 import { starterState } from "./core/catalog.js";
 import { topUpFromV1, upgrade } from "./core/migrate.js";
 import { readyForNext } from "./core/stats.js";
@@ -186,9 +186,74 @@ export function draftSetCount(ei, n, keep) {
   touch();
   commit();
 }
-export function draftAddEntry(name, unit, loaded) {
-  const sets = Array.from({ length: 3 }, () => (loaded ? { n: 0, kg: 0 } : { n: 0 }));
-  state.draft.entries.push({ exId: null, stepId: null, name, unit, loaded, home: false, tag: state.draft.free ? "" : "bonus", sets, note: "" });
+// Exercice de la bibliothèque ajouté à la séance. `keep` : il entre aussi dans le programme, pour les prochaines fois.
+export function draftAddItem(item, keep) {
+  const d = state.draft;
+  const p = program();
+  if (keep && p) {
+    const ex = exerciseFromItem(item, p.layout === "circuit" ? p.rounds || 3 : 3);
+    p.exercises.push(ex);
+    d.entries.push(entryFor(ex, 0, d.place === "maison", setsCount(p, ex)));
+  } else {
+    const sets = Array.from({ length: 3 }, () => (item.loaded ? { n: 0, kg: 0 } : { n: 0 }));
+    const e = { exId: null, stepId: null, name: item.name, unit: item.unit === "s" ? "s" : "reps", loaded: !!item.loaded, home: false, tag: d.free ? "" : "bonus", sets, note: "" };
+    if (item.min) Object.assign(e, { min: item.min, max: item.max, tip: item.tip || "" });
+    d.entries.push(e);
+  }
+  touch();
+  commit();
+}
+// Ligne remise à zéro pour un autre mouvement, même nombre de séries.
+function blankLine(e, item) {
+  const n = e.sets.length || 3;
+  return { name: item.name, unit: item.unit === "s" ? "s" : "reps", loaded: !!item.loaded, min: item.min || 0, max: item.max || 0, tip: item.tip || "", sets: Array.from({ length: n }, () => (item.loaded ? { n: 0, kg: 0 } : { n: 0 })), note: "" };
+}
+// Autre mouvement juste aujourd'hui : le programme ne change pas, la ligne devient un bonus.
+export function draftReplaceToday(ei, item) {
+  const e = state.draft.entries[ei];
+  Object.assign(e, blankLine(e, item), { exId: null, stepId: null, home: false, tag: state.draft.free ? "" : "bonus" });
+  touch();
+  commit();
+}
+// Autre mouvement pour de bon. Exercice à paliers : seul le palier affiché change (ou sa variante maison).
+// Exercice simple : il devient un nouvel exercice (nouvel identifiant, son historique repart de zéro).
+export function replaceInProgram(ei, item) {
+  const d = state.draft;
+  const e = d.entries[ei];
+  const ex = e.exId ? findExercise(state, e.exId) : null;
+  if (!ex) return draftReplaceToday(ei, item);
+  const move = { name: item.name, min: item.min || 5, max: item.max || 10, unit: item.unit === "s" ? "s" : "reps", tip: item.tip || "" };
+  const step = hasLadder(ex) && ex.ladder.find((k) => k.id === e.stepId);
+  if (step && e.home && step.alt) {
+    step.alt = move;
+    Object.assign(e, blankLine(e, item));
+  } else if (step) {
+    const old = step.id;
+    Object.assign(step, move, { id: newId("k") });
+    const pr = state.progress[ex.id];
+    if (pr && pr.step === old) pr.step = step.id;
+    if (pr && pr.also) pr.also = pr.also.map((id) => (id === old ? step.id : id));
+    d.entries.forEach((x) => x.exId === ex.id && x.stepId === old && Object.assign(x, blankLine(x, item), { stepId: step.id }));
+  } else {
+    const oldId = ex.id;
+    Object.assign(ex, exerciseFromItem(item, ex.sets || 3));
+    if (!item.min) ["min", "max", "tip"].forEach((k) => delete ex[k]);
+    d.entries.forEach((x) => x.exId === oldId && Object.assign(x, blankLine(x, item), { exId: ex.id }));
+  }
+  state.proposals = state.proposals.filter((id) => findExercise(state, id));
+  touch();
+  commit();
+}
+// Retire l'exercice du programme et ses lignes de la séance. Les séances passées gardent leur historique.
+export function removeFromProgram(ei) {
+  const d = state.draft;
+  const exId = d.entries[ei].exId;
+  const p = program();
+  if (!exId || !p) return;
+  p.exercises = p.exercises.filter((x) => x.id !== exId);
+  d.entries = d.entries.filter((x) => x.exId !== exId);
+  delete state.progress[exId];
+  state.proposals = state.proposals.filter((id) => id !== exId);
   touch();
   commit();
 }

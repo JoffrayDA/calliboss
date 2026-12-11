@@ -1,11 +1,10 @@
 // Démarrage, navigation, et un seul écouteur pour tous les gestes (attributs data-act / data-in / data-ch).
 import * as store from "./store.js";
-import { streak } from "./core/stats.js";
 import { enabled } from "./cloud/firebase.js";
 import * as Account from "./cloud/account.js";
 import * as Sync from "./cloud/sync.js";
 import { $, closeSheet, nav } from "./ui/dom.js";
-import { flame, icon } from "./ui/icons.js";
+import { icon } from "./ui/icons.js";
 import * as today from "./ui/today.js";
 import * as session from "./ui/session.js";
 import * as programs from "./ui/programs.js";
@@ -13,6 +12,8 @@ import * as run from "./ui/run.js";
 import * as me from "./ui/me.js";
 import * as group from "./ui/group.js";
 import * as settings from "./ui/settings.js";
+import * as stats from "./ui/stats.js";
+import * as library from "./ui/library.js";
 
 // Écran → fonction de dessin, et l'onglet allumé quand on y est.
 const SCREENS = {
@@ -21,6 +22,7 @@ const SCREENS = {
   programs: { render: programs.render, tab: "today" },
   editor: { render: programs.renderEditor, tab: "today" },
   run: { render: run.render, tab: "today" },
+  stats: { render: stats.render, tab: "stats" },
   me: { render: me.render, tab: "me" },
   marks: { render: me.renderMarks, tab: "me" },
   weight: { render: me.renderWeight, tab: "me" },
@@ -30,11 +32,12 @@ const SCREENS = {
 };
 const TABS = [
   { id: "today", label: "Aujourd'hui", icon: "today" },
+  { id: "stats", label: "Stats", icon: "chart" },
   { id: "me", label: "Moi", icon: "me" },
   { id: "group", label: "Groupe", icon: "group" },
 ];
 
-const modules = [today, session, programs, run, me, group, settings];
+const modules = [today, session, programs, run, me, group, settings, stats, library];
 const actions = Object.assign({}, ...modules.map((m) => m.actions || {}));
 const inputs = Object.assign({}, ...modules.map((m) => m.inputs || {}));
 const changes = Object.assign({}, ...modules.map((m) => m.changes || {}));
@@ -52,14 +55,11 @@ let route = { name: "today", params: {} };
 function draw() {
   const state = store.getState();
   if (enabled && !Account.getAccount() && !later) {
-    $("#streak").innerHTML = "";
     $("#tabs").innerHTML = "";
     group.renderGate($("#view"));
     return;
   }
   const screen = SCREENS[route.name] || SCREENS.today;
-  const n = streak(state);
-  $("#streak").innerHTML = n > 0 ? `${flame()}<b>${n}</b> sem. d'affilée` : "";
   $("#tabs").innerHTML = TABS.map((t) => `<button data-act="tab" data-tab="${t.id}" ${screen.tab === t.id ? `aria-current="page"` : ""}>${icon(t.icon)}${t.label}</button>`).join("");
   screen.render($("#view"), state, route.params);
 }

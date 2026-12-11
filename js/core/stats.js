@@ -41,7 +41,10 @@ export function streak(state) {
   return n;
 }
 
-const sameLine = (a, b) => (a.exId ? a.exId === b.exId && a.stepId === b.stepId : a.name.trim().toLowerCase() === b.name.trim().toLowerCase()) && !!a.home === !!b.home;
+// Même ligne : même mouvement (nom), même lieu, et même exercice/palier du programme s'il y en a un.
+// Le nom compte toujours : un mouvement remplacé ne reprend pas les chiffres de l'ancien.
+const sameName = (a, b) => a.name.trim().toLowerCase() === b.name.trim().toLowerCase();
+export const sameLine = (a, b) => (a.exId ? a.exId === b.exId && a.stepId === b.stepId : true) && sameName(a, b) && !!a.home === !!b.home;
 
 // Dernière perf notée pour une ligne (même exercice, même palier, même lieu), avant la date donnée.
 export function lastPerf(state, entry, beforeId) {
@@ -90,7 +93,7 @@ export function readyForNext(state, program) {
       if (lvl >= ex.ladder.length - 1) return false;
       const step = ex.ladder[lvl];
       const recent = state.sessions
-        .map((s) => s.entries.find((e) => e.exId === ex.id && e.stepId === step.id && !e.home && !e.tag))
+        .map((s) => s.entries.find((e) => e.exId === ex.id && e.stepId === step.id && !e.home && !e.tag && sameName(e, step)))
         .filter(Boolean)
         .slice(-ADVANCE_AFTER);
       return recent.length === ADVANCE_AFTER && recent.every((e) => e.sets.length > 0 && e.sets.every((x) => x.n >= step.max));
@@ -146,4 +149,85 @@ export function exercisePoints(state, exId) {
     .map((s) => ({ s, e: s.entries.find((x) => x.exId === exId && !x.tag && filled(x.sets) > 0) }))
     .filter((x) => x.e)
     .map(({ s, e }) => ({ date: s.date, y: e.loaded ? topKg(e.sets) : total(e.sets), seg: `${e.stepId}${e.home ? "h" : ""}`, label: e.name }));
+}
+
+// ---------- Onglet Stats ----------
+// Un mouvement = un nom (sans accents ni casse), quel que soit le programme ou le palier.
+const moveKey = (name) => name.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const strength = (state) => state.sessions.filter((s) => s.activity !== "run");
+
+// Semaines (du lundi), de la plus ancienne à la semaine en cours.
+export function weekly(state, weeks = 12, ref = today()) {
+  const now = mondayOf(ref);
+  const out = Array.from({ length: weeks }, (_, i) => ({ monday: addDays(now, (i - weeks + 1) * 7), sessions: 0, reps: 0, secs: 0, km: 0, runs: 0 }));
+  const at = (date) => out.find((w) => w.monday === mondayOf(date));
+  strength(state).forEach((s) => {
+    const w = at(s.date);
+    if (!w) return;
+    w.sessions++;
+    s.entries.forEach((e) => (e.unit === "s" ? (w.secs += total(e.sets)) : (w.reps += total(e.sets))));
+  });
+  state.runs.forEach((r) => {
+    const w = at(r.date);
+    if (!w) return;
+    w.runs++;
+    w.km += r.km || 0;
+  });
+  return out;
+}
+
+export function totals(state, ref = today()) {
+  const out = { sessions: 0, reps: 0, secs: 0, kg: 0, runs: state.runs.length, km: 0, monthSessions: 0, prevMonthSessions: 0 };
+  const month = ref.slice(0, 7);
+  const d = new Date(+ref.slice(0, 4), +ref.slice(5, 7) - 2, 1);
+  const prev = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  strength(state).forEach((s) => {
+    out.sessions++;
+    if (s.date.startsWith(month)) out.monthSessions++;
+    if (s.date.startsWith(prev)) out.prevMonthSessions++;
+    s.entries.forEach((e) => {
+      if (e.unit === "s") out.secs += total(e.sets);
+      else out.reps += total(e.sets);
+      if (e.loaded) out.kg += e.sets.reduce((a, x) => a + (x.n || 0) * (x.kg || 0), 0);
+    });
+  });
+  state.runs.forEach((r) => (out.km += r.km || 0));
+  return out;
+}
+
+// Par mouvement : une valeur par séance (total des séries, ou charge max si chargé), meilleure série, dates.
+export function movements(state) {
+  const map = new Map();
+  strength(state).forEach((s) => {
+    const seen = new Set();
+    s.entries.forEach((e) => {
+      if (!filled(e.sets)) return;
+      const key = moveKey(e.name) + (e.home ? "|h" : "");
+      let m = map.get(key);
+      if (!m) map.set(key, (m = { key, name: e.name, unit: e.unit, loaded: !!e.loaded, home: !!e.home, points: [], best: 0, bestDate: "" }));
+      const y = e.loaded ? topKg(e.sets) : total(e.sets);
+      // Deux lignes du même mouvement dans une séance : on additionne (ou on garde la plus lourde).
+      if (seen.has(key)) {
+        const last = m.points[m.points.length - 1];
+        last.y = e.loaded ? Math.max(last.y, y) : last.y + y;
+      } else m.points.push({ date: s.date, y });
+      seen.add(key);
+      const top = e.loaded ? topKg(e.sets) : Math.max(0, ...e.sets.map((x) => x.n || 0));
+      if (top > m.best) {
+        m.best = top;
+        m.bestDate = s.date;
+      }
+    });
+  });
+  return [...map.values()].sort((a, b) => b.points.length - a.points.length);
+}
+
+// Progrès d'un mouvement : moyenne des 2 premières séances contre moyenne des 2 dernières.
+export function improvement(m) {
+  if (m.points.length < 3) return null;
+  const avg = (a) => a.reduce((x, p) => x + p.y, 0) / a.length;
+  const from = avg(m.points.slice(0, 2));
+  const to = avg(m.points.slice(-2));
+  if (!(from > 0)) return null;
+  return { from: Math.round(from * 10) / 10, to: Math.round(to * 10) / 10, pct: Math.round(((to - from) / from) * 100) };
 }

@@ -65,3 +65,58 @@ export function lineChart(points, { tone = "orange", fmt = (v) => String(Math.ro
   svg += `<text class="axis" x="${W - pad.r}" y="${H - 4}" text-anchor="end">${esc(shortDate(last.date))}</text>`;
   return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${svg}</svg></div>`;
 }
+
+// Barres verticales, une par période. bars : [{ label, y, tip, now? }]. Le haut des barres est arrondi,
+// la base reste droite. La plus haute et la dernière portent leur valeur ; toucher une barre affiche
+// son détail dans l'élément #tip-<id>.
+export function barChart(bars, { id, tone = "orange", fmt = (v) => String(Math.round(v)), label = "", every = 3 } = {}) {
+  if (!bars.length) return "";
+  const W = 320, H = 132, pad = { l: 2, r: 2, t: 18, b: 20 };
+  const max = Math.max(1, ...bars.map((b) => b.y));
+  const slot = (W - pad.l - pad.r) / bars.length;
+  const bw = Math.max(4, slot - 6);
+  const base = H - pad.b;
+  const top = bars.reduce((k, b, i) => (b.y > bars[k].y ? i : k), 0);
+  let svg = `<line class="base" x1="0" x2="${W}" y1="${base + 0.5}" y2="${base + 0.5}"/>`;
+  bars.forEach((b, i) => {
+    const x = pad.l + i * slot + (slot - bw) / 2;
+    const h = b.y > 0 ? Math.max(3, (b.y / max) * (base - pad.t)) : 0;
+    const y = base - h;
+    const r = Math.min(4, bw / 2, h);
+    if (h > 0) svg += `<path class="b ${tone === "sky" ? "s" : ""}" d="M${x.toFixed(1)} ${base}V${(y + r).toFixed(1)}a${r} ${r} 0 0 1 ${r} ${-r}h${(bw - 2 * r).toFixed(1)}a${r} ${r} 0 0 1 ${r} ${r}V${base}Z" fill="var(--${tone})" ${b.now ? 'opacity=".55"' : ""}/>`;
+    if (h > 0 && (i === top || i === bars.length - 1)) svg += `<text class="val" x="${(x + bw / 2).toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle">${esc(fmt(b.y))}</text>`;
+    if ((bars.length - 1 - i) % every === 0) svg += `<text class="axis" x="${(x + bw / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle">${esc(b.label)}</text>`;
+    svg += `<rect class="hit" x="${(pad.l + i * slot).toFixed(1)}" y="0" width="${slot.toFixed(1)}" height="${H}" data-act="bar-tip" data-id="${id}" data-tip="${esc(b.tip)}"><title>${esc(b.tip)}</title></rect>`;
+  });
+  return `<div class="bars"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${svg}</svg></div><p class="tip-out" id="tip-${id}"></p>`;
+}
+
+// Barres empilées à deux séries (a en orange en bas, b en bleu ciel au-dessus), 2 px d'écart entre segments.
+// cols : [{ label, a, b, tip, now? }]. Toucher une colonne affiche son détail dans #tip-<id>.
+export function stackChart(cols, { id, label = "", every = 3 } = {}) {
+  if (!cols.length) return "";
+  const W = 320, H = 120, pad = { l: 2, r: 2, t: 8, b: 20 };
+  const max = Math.max(1, ...cols.map((c) => c.a + c.b));
+  const slot = (W - pad.l - pad.r) / cols.length;
+  const bw = Math.max(4, Math.min(22, slot - 8));
+  const base = H - pad.b;
+  const unit = (base - pad.t) / max;
+  const seg = (x, y0, h, tone, roundTop) => {
+    if (h <= 0) return "";
+    const r = roundTop ? Math.min(4, bw / 2, h) : 0;
+    const y = y0 - h;
+    return `<path d="M${x.toFixed(1)} ${y0.toFixed(1)}V${(y + r).toFixed(1)}${r ? `a${r} ${r} 0 0 1 ${r} ${-r}` : ""}h${(bw - 2 * r).toFixed(1)}${r ? `a${r} ${r} 0 0 1 ${r} ${r}` : ""}V${y0.toFixed(1)}Z" fill="var(--${tone})"/>`;
+  };
+  let svg = "";
+  for (let k = 1; k <= max; k++) if (max <= 8) svg += `<line class="grid" x1="0" x2="${W}" y1="${(base - k * unit).toFixed(1)}" y2="${(base - k * unit).toFixed(1)}"/>`;
+  svg += `<line class="base" x1="0" x2="${W}" y1="${base + 0.5}" y2="${base + 0.5}"/>`;
+  cols.forEach((c, i) => {
+    const x = pad.l + i * slot + (slot - bw) / 2;
+    const ha = c.a * unit, hb = c.b * unit;
+    const gap = ha > 0 && hb > 0 ? 2 : 0;
+    svg += `<g ${c.now ? 'opacity=".6"' : ""}>${seg(x, base, ha, "orange", hb <= 0)}${seg(x, base - ha - gap, hb - gap > 0 ? hb - gap : hb, "sky", true)}</g>`;
+    if ((cols.length - 1 - i) % every === 0) svg += `<text class="axis" x="${(x + bw / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle">${esc(c.label)}</text>`;
+    svg += `<rect class="hit" x="${(pad.l + i * slot).toFixed(1)}" y="0" width="${slot.toFixed(1)}" height="${H}" data-act="bar-tip" data-id="${id}" data-tip="${esc(c.tip)}"><title>${esc(c.tip)}</title></rect>`;
+  });
+  return `<div class="bars"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${svg}</svg></div><p class="tip-out" id="tip-${id}"></p>`;
+}

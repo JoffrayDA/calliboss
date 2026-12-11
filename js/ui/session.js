@@ -5,7 +5,9 @@ import { extrasOf, filled, findExercise, findProgram, levelOf, stepView } from "
 import { lastPerf, setsText } from "../core/stats.js";
 import * as store from "../store.js";
 import { $, closeSheet, esc, fr, nav, openSheet, startRest, stopRest, toast, unitLabel } from "./dom.js";
-import { icon } from "./icons.js";
+import { icon, picto } from "./icons.js";
+import { pictoOf } from "../core/library.js";
+import { openLibrary } from "./library.js";
 
 const draft = () => store.getState().draft;
 const program = () => {
@@ -41,7 +43,7 @@ function stepButton(state, d, e, i) {
   if (!ex || !ex.ladder || ex.ladder.length < 2 || !d.programId) return "";
   const lvl = levelOf(state, ex);
   const more = extrasOf(state, ex).length;
-  return `<button class="steppick" data-act="steps" data-e="${i}">${icon("steps")}<span>Palier ${lvl + 1} sur ${ex.ladder.length}${more ? ` · ${more} en plus` : ""}</span><b>Changer</b></button>`;
+  return `<button class="steppick" data-act="steps" data-e="${i}">${icon("steps")}<span>Palier ${lvl + 1} sur ${ex.ladder.length}${more ? ` · ${more} en plus` : ""}</span><b>Changer ou cumuler</b></button>`;
 }
 
 function entryCard(state, d, e, i) {
@@ -61,7 +63,7 @@ function entryCard(state, d, e, i) {
     })
     .join("");
   return `<div class="block" data-entry="${i}">
-    <div class="row"><div class="grow"><h2>${esc(e.name)}</h2>${tags ? `<p>${tags}</p>` : ""}${hint ? `<p class="small muted">${esc(hint)}</p>` : ""}
+    <div class="row" style="align-items:flex-start">${picto(pictoOf(e.name))}<div class="grow"><h2>${esc(e.name)}</h2>${tags ? `<p>${tags}</p>` : ""}${hint ? `<p class="small muted">${esc(hint)}</p>` : ""}
       ${last ? `<p class="small muted">Dernière fois (${esc(prettyDate(last.date))}) : <b>${esc(setsText(last.sets, last.loaded))}</b></p>` : ""}
       ${stepButton(state, d, e, i)}</div>
       <button class="iconbtn" data-act="edit" data-e="${i}" aria-label="Modifier ${esc(e.name)}">${icon("pen")}</button></div>
@@ -127,12 +129,15 @@ export const changes = {
 function editSheet(i) {
   const d = draft();
   const e = d.entries[i];
-  openSheet(`<h2>${esc(e.name)}</h2><div class="menu">
-    <button data-act="s-rename" data-e="${i}">${icon("pen")}<span>Renommer<small>${e.exId ? "Le nom change partout, l'historique est conservé" : "Pour cette séance"}</small></span></button>
+  const inProg = !!(e.exId && program());
+  openSheet(`<div class="row">${picto(pictoOf(e.name))}<h2 class="grow">${esc(e.name)}</h2></div><div class="menu">
+    ${inProg ? `<button data-act="s-swap-prog" data-e="${i}">${icon("swap")}<span>Remplacer dans le programme<small>Pour cette séance et les suivantes</small></span></button>` : ""}
+    <button data-act="s-swap" data-e="${i}">${icon("timer")}<span>Remplacer juste aujourd'hui<small>Le programme ne change pas</small></span></button>
     <button data-act="s-count" data-e="${i}">${icon("rows")}<span>Nombre de ${d.layout === "circuit" ? "tours" : "séries"}</span></button>
     <button data-act="s-note" data-e="${i}">${icon("note")}<span>${e.note ? "Modifier la note" : "Ajouter une note"}</span></button>
-    ${e.exId ? `<button data-act="s-swap" data-e="${i}">${icon("swap")}<span>Remplacer pour aujourd'hui<small>Le programme ne change pas</small></span></button>` : ""}
-    <button data-act="s-remove" data-e="${i}">${icon("trash")}<span>Retirer de cette séance</span></button>
+    <button data-act="s-rename" data-e="${i}">${icon("pen")}<span>Renommer<small>${e.exId ? "Le nom change partout, l'historique est conservé" : "Pour cette séance"}</small></span></button>
+    <button data-act="s-remove" data-e="${i}">${icon("minus")}<span>Retirer de cette séance</span></button>
+    ${inProg ? `<button data-act="s-drop" data-e="${i}">${icon("trash")}<span>Retirer du programme<small>Il ne reviendra plus. Ton historique reste</small></span></button>` : ""}
   </div><button class="btn quiet wide" data-act="close">Fermer</button>`);
 }
 
@@ -150,7 +155,7 @@ function finish(feel) {
   }
   nav.go("today");
   const ready = store.getState().proposals.length;
-  toast(ready ? "Séance validée. Un palier suivant est à portée, regarde en haut." : "Séance validée");
+  toast(ready ? "Séance validée. Un palier suivant est à portée : regarde dans Moi." : "Séance validée");
 }
 
 export const actions = {
@@ -179,9 +184,29 @@ export const actions = {
       <button class="btn main wide" data-act="s-rename-ok" data-e="${el.dataset.e}" data-keep="1">Enregistrer</button>`);
   },
   "s-swap"(el) {
-    openSheet(`<h2>Remplacer pour aujourd'hui</h2><p class="small muted">Le programme garde son exercice. Aujourd'hui, tu fais autre chose à la place.</p>
-      <input class="text" id="rename-in" value="" placeholder="Nom du mouvement" autofocus aria-label="Nom du mouvement">
-      <button class="btn main wide" data-act="s-rename-ok" data-e="${el.dataset.e}">Remplacer</button>`);
+    const i = +el.dataset.e;
+    const e = draft().entries[i];
+    openLibrary({ title: "Juste aujourd'hui", intro: `À la place de ${e.name}. Le programme ne change pas.`, activity: draft().activity, onPick: (item) => store.draftReplaceToday(i, item) });
+  },
+  "s-swap-prog"(el) {
+    const i = +el.dataset.e;
+    const e = draft().entries[i];
+    openLibrary({
+      title: "Remplacer",
+      intro: `${e.name} sort du programme, le nouveau prend sa place${e.stepId ? " (au même palier)" : ""}. Ton historique reste.`,
+      activity: draft().activity,
+      onPick(item) {
+        store.replaceInProgram(i, item);
+        toast(`${item.name} dans le programme`);
+      },
+    });
+  },
+  "s-drop"(el) {
+    const e = draft().entries[+el.dataset.e];
+    if (!confirm(`Retirer ${e.name} du programme ? Ton historique reste.`)) return;
+    store.removeFromProgram(+el.dataset.e);
+    closeSheet();
+    toast("Retiré du programme");
   },
   "s-rename-ok"(el) {
     const v = $("#rename-in").value.trim();
@@ -270,28 +295,21 @@ export const actions = {
   },
 
   addentry() {
-    const state = store.getState();
-    const names = new Set();
-    state.programs.forEach((p) => p.exercises.forEach((ex) => (ex.ladder ? ex.ladder.forEach((k) => names.add(k.name)) : names.add(ex.name))));
-    state.sessions.forEach((s) => s.entries.forEach((e) => names.add(e.name)));
-    const muscu = draft().activity === "muscu";
-    openSheet(`<h2>Ajouter un exercice</h2>
-      <input class="text" id="add-name" list="add-names" placeholder="Nom de l'exercice" autofocus autocomplete="off" aria-label="Nom de l'exercice">
-      <datalist id="add-names">${[...names].map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
-      <div class="seg" id="add-unit"><button data-act="pick" aria-pressed="true" data-v="reps">Répétitions</button><button data-act="pick" aria-pressed="false" data-v="s">Secondes</button></div>
-      <label class="check"><input type="checkbox" id="add-kg" ${muscu ? "checked" : ""}><span class="box">${icon("check")}</span><span>Avec une charge (kg)</span></label>
-      <button class="btn main wide" data-act="addentry-ok">Ajouter</button>`);
+    const d = draft();
+    const p = program();
+    openLibrary({
+      title: "Ajouter un exercice",
+      activity: d.activity,
+      keep: p ? { label: `Le garder dans « ${p.name} »`, hint: "Décoche pour le faire juste aujourd'hui", on: true } : null,
+      onPick(item, keep) {
+        store.draftAddItem(item, keep && !!p);
+        toast(keep && p ? `${item.name} ajouté au programme` : `${item.name} ajouté`);
+      },
+    });
   },
   // Choix exclusif dans un groupe de boutons d'une feuille.
   pick(el) {
     el.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b === el));
-  },
-  "addentry-ok"() {
-    const name = $("#add-name").value.trim();
-    if (!name) return toast("Donne un nom à l'exercice");
-    const unit = $("#add-unit [aria-pressed=true]").dataset.v;
-    store.draftAddEntry(name.slice(0, 80), unit, $("#add-kg").checked);
-    closeSheet();
   },
 
   finish() {

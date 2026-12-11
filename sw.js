@@ -1,6 +1,6 @@
 // Cache hors ligne. Incrémente VERSION à chaque mise en ligne.
 // Toute la liste des fichiers de l'app est ici ; tests/core.test.js vérifie qu'il n'en manque aucun.
-const VERSION = "calliboss2-v5";
+const VERSION = "calliboss2-v6";
 const FILES = [
   "./",
   "index.html",
@@ -24,6 +24,7 @@ const FILES = [
   "js/core/v1-default.js",
   "js/core/migrate.js",
   "js/core/catalog.js",
+  "js/core/library.js",
   "js/core/run.js",
   "js/core/stats.js",
   "js/core/share.js",
@@ -42,6 +43,8 @@ const FILES = [
   "js/ui/me.js",
   "js/ui/group.js",
   "js/ui/settings.js",
+  "js/ui/stats.js",
+  "js/ui/library.js",
   "firebase-config.js",
 ];
 

@@ -1,6 +1,7 @@
 // Catalogue fixe : activités proposées et programmes modèles.
 import { emptyState, sanitizeProgram } from "./model.js";
-import { convertProgram } from "./migrate.js";
+import { convertProgram, refreshBase, refreshBaseProgram } from "./migrate.js";
+import { ABS_PROGRAM } from "./library.js";
 
 export const ACTIVITIES = [
   { id: "cali", label: "Calisthénie", icon: "bar", tone: "o" },
@@ -14,7 +15,8 @@ export function activity(id) {
 const lift = (name, sets = 3) => ({ name, unit: "reps", loaded: true, sets });
 
 export const TEMPLATES = [
-  { ...convertProgram(null), blurb: "Circuit débutant à paliers : tractions, pompes, dips, squats, abdos, corde" },
+  { ...refreshBaseProgram(convertProgram(null)), blurb: "Circuit débutant à paliers : tractions, pompes, dips, squats, abdos, corde" },
+  { ...ABS_PROGRAM, activity: "cali", blurb: "Crunchs, relevés de jambes, bicyclette, twist, gainage" },
   {
     activity: "cali",
     name: "Haut du corps",
@@ -56,5 +58,5 @@ export function starterState() {
   const p = convertProgram(null);
   s.programs = [p];
   s.settings.lastProgram.cali = p.id;
-  return s;
+  return refreshBase(s);
 }

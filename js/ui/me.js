@@ -1,18 +1,57 @@
 // Onglet Moi : chiffres clés, progrès par paliers, faits marquants, poids, historique.
 import { addDays, mondayOf, parseYmd, prettyDate, shortDate, today, ymd } from "../core/dates.js";
 import { activity } from "../core/catalog.js";
-import { extrasOf, hasLadder, levelOf } from "../core/model.js";
+import { extrasOf, findExercise, hasLadder, levelOf, programOfExercise } from "../core/model.js";
 import { datesOf, deltas, exercisePoints, keyFigures, milestones, setsText } from "../core/stats.js";
 import { fmtKm, fmtPace, paceOf } from "../core/run.js";
 import { AVATAR_MAX } from "../core/share.js";
 import * as store from "../store.js";
 import { getAccount } from "../cloud/account.js";
-import { $, avatar, esc, fr, nav, plural, shrinkImage, toast, unitLabel } from "./dom.js";
+import { $, avatar, closeSheet, esc, fr, nav, openSheet, plural, shrinkImage, toast, unitLabel } from "./dom.js";
 import { icon, kindIcon } from "./icons.js";
 import { lineChart, sparkline } from "./charts.js";
 
 const FEEL = { easy: "Facile", ok: "Bien", hard: "Dur" };
 const open = new Set(); // exercices dépliés dans Progrès
+
+// ---------- Palier suivant ----------
+// Palier suivant à portée : une ligne par exercice, les choix s'ouvrent dans une feuille.
+function proposalInfo(state, exId) {
+  const ex = findExercise(state, exId);
+  if (!ex || !ex.ladder) return null;
+  const lvl = levelOf(state, ex);
+  const next = ex.ladder[lvl + 1];
+  if (!next) return null;
+  return { ex, lvl, cur: ex.ladder[lvl], next, prog: programOfExercise(state, exId) };
+}
+function proposals(state) {
+  const list = state.proposals.map((id) => proposalInfo(state, id)).filter(Boolean);
+  if (!list.length) return "";
+  return `<div class="block accent"><p class="eyebrow">Palier suivant à portée</p>${list
+    .map(({ ex, cur, next, prog }) => `<button class="ready" data-act="prop-open" data-ex="${ex.id}">${icon("steps")}<span><b>${esc(ex.name)}</b>${prog ? ` <span class="muted">· ${esc(prog.name)}</span>` : ""}<br><span class="muted">${esc(cur.name)} → ${esc(next.name)}</span></span><em>Voir</em></button>`)
+    .join("")}</div>`;
+}
+function proposalSheet(exId) {
+  const state = store.getState();
+  const info = proposalInfo(state, exId);
+  if (!info) return;
+  const { ex, lvl, cur, next, prog } = info;
+  const both = extrasOf(state, ex).includes(lvl + 1);
+  const range = `${next.min} à ${next.max} ${next.unit === "s" ? "s" : "reps"}`;
+  openSheet(`<h2>${esc(ex.name)} : palier suivant</h2>
+    <p class="small">Tu as fait le maximum (${cur.max} ${cur.unit === "s" ? "s" : "reps"}) à chaque ${prog && prog.layout === "circuit" ? "tour" : "série"}, deux séances de suite, en <b>${esc(cur.name)}</b>${prog ? `, dans « ${esc(prog.name)} »` : ""}.</p>
+    <p class="small">Palier suivant : <b>${esc(next.name)}</b> (${range}).</p>
+    ${both
+      ? `<p class="small muted">Tu fais déjà les deux à chaque séance.</p><div class="menu">
+          <button data-act="prop-up" data-ex="${exId}">${icon("up")}<span>Garder seulement ${esc(next.name)}</span></button>
+          <button data-act="prop-later" data-ex="${exId}">${icon("plus")}<span>Garder les deux</span></button></div>`
+      : `<div class="menu">
+          <button data-act="prop-trans" data-ex="${exId}">${icon("plus")}<span>Faire les deux<small>Tu gardes ${esc(cur.name)}, ${esc(next.name)} s'ajoute à chaque séance</small></span></button>
+          <button data-act="prop-up" data-ex="${exId}">${icon("up")}<span>Remplacer<small>${esc(next.name)} prend la place de ${esc(cur.name)}</small></span></button>
+          <button data-act="prop-later" data-ex="${exId}">${icon("timer")}<span>Pas encore<small>On garde ce palier, la question reviendra</small></span></button>
+        </div>`}
+    <button class="btn quiet wide" data-act="close">Fermer</button>`);
+}
 
 // ---------- Progrès ----------
 function ladderRow(state, ex) {
@@ -203,6 +242,7 @@ export function render(root, state) {
       <div class="stat"><div class="num">${k.streak}</div><span>sem. d'affilée</span></div>
       <div class="stat"><div class="num">${k.records}</div><span>palier${k.records > 1 ? "s" : ""} et record${k.records > 1 ? "s" : ""}</span></div>
     </div></div>
+    ${proposals(state)}
     ${progressBlock(state)}
     ${marksBlock(state)}
     ${weightBlock(state)}
@@ -225,6 +265,22 @@ export const changes = {
 };
 
 export const actions = {
+  "prop-open": (el) => proposalSheet(el.dataset.ex),
+  "prop-up"(el) {
+    closeSheet();
+    const step = store.stepMove(el.dataset.ex, 1);
+    if (step) toast(`Nouveau palier : ${step.name}`);
+  },
+  "prop-trans"(el) {
+    closeSheet();
+    store.setTransition(el.dataset.ex, true);
+    toast("Les deux à chaque séance");
+  },
+  "prop-later"(el) {
+    closeSheet();
+    store.dismissProposal(el.dataset.ex);
+    toast("On garde comme ça. La question reviendra.");
+  },
   "m-open"(el) {
     const id = el.dataset.ex;
     if (open.has(id)) open.delete(id);

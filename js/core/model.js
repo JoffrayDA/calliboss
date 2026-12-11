@@ -40,6 +40,15 @@ export function findExercise(state, exId) {
   }
   return null;
 }
+export function programOfExercise(state, exId) {
+  return state.programs.find((p) => p.exercises.some((e) => e.id === exId)) || null;
+}
+// Exercice simple (sans paliers) tiré de la bibliothèque : nom, unité, charge, fourchette conseillée.
+export function exerciseFromItem(item, sets = 3) {
+  const ex = { id: newId("x"), name: item.name, unit: item.unit === "s" ? "s" : "reps", loaded: !!item.loaded, sets };
+  if (item.min) Object.assign(ex, { min: item.min, max: item.max || item.min, tip: item.tip || "" });
+  return ex;
+}
 export function programsOf(state, activity) {
   return state.programs.filter((p) => p.activity === activity);
 }
@@ -76,7 +85,9 @@ export function entryFor(ex, level, home, count, tag = "") {
     const st = stepView(ex.ladder[Math.max(0, Math.min(level, ex.ladder.length - 1))], home);
     return { exId: ex.id, stepId: st.id, name: st.name, unit: st.unit, loaded: !!ex.loaded, home: st.home, tag, min: st.min, max: st.max, tip: st.tip, sets, note: "" };
   }
-  return { exId: ex.id, stepId: null, name: ex.name, unit: ex.unit || "reps", loaded: !!ex.loaded, home: false, tag, sets, note: "" };
+  const out = { exId: ex.id, stepId: null, name: ex.name, unit: ex.unit || "reps", loaded: !!ex.loaded, home: false, tag, sets, note: "" };
+  if (ex.min) Object.assign(out, { min: ex.min, max: ex.max || ex.min, tip: ex.tip || "" });
+  return out;
 }
 
 export function setsCount(program, ex) {
@@ -188,6 +199,7 @@ export function sanitizeProgram(raw, activity) {
   const step = (k) => ({ name: str(k.name, 80), min: num(k.min, 1), max: num(k.max, 10), unit: unit(k.unit), tip: str(k.tip, 160) });
   const exercises = (Array.isArray(raw.exercises) ? raw.exercises : []).slice(0, 30).map((ex) => {
     const out = { id: newId("x"), name: str(ex.name, 80) || "Exercice", unit: unit(ex.unit), loaded: !!ex.loaded, sets: Math.min(num(ex.sets, 3), 12) };
+    if (+ex.min > 0) Object.assign(out, { min: num(ex.min, 1), max: num(ex.max, num(ex.min, 1)), tip: str(ex.tip, 160) });
     if (Array.isArray(ex.ladder) && ex.ladder.length)
       out.ladder = ex.ladder.slice(0, 12).map((k) => {
         const s = { id: newId("k"), ...step(k) };

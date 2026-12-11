@@ -1,10 +1,12 @@
 // Mes programmes d'une activité, et l'éditeur de programme.
 import { ago } from "../core/dates.js";
 import { activity, instantiate, templatesOf } from "../core/catalog.js";
-import { clone, findProgram, newId, programsOf } from "../core/model.js";
+import { clone, exerciseFromItem, findProgram, newId, programsOf } from "../core/model.js";
+import { pictoOf } from "../core/library.js";
+import { openLibrary } from "./library.js";
 import * as store from "../store.js";
 import { $, closeSheet, esc, nav, openSheet, plural, toast } from "./dom.js";
-import { icon } from "./icons.js";
+import { icon, picto } from "./icons.js";
 
 // ---------- Liste ----------
 function lastDate(state, programId) {
@@ -55,8 +57,8 @@ function mini(kind, i, j, count) {
     <button data-act="ed-do" data-op="rm${kind}" ${at} aria-label="Retirer">${icon("x")}</button>
   </div>`;
 }
-function stepFields(path, k) {
-  return `${field(`${path}.name`, k.name, { ph: "Nom du mouvement" })}
+function stepFields(path, k, lib) {
+  return `<div class="row">${picto(pictoOf(k.name), "sm")}${field(`${path}.name`, k.name, { ph: "Nom du mouvement" })}<button class="iconbtn" data-act="ed-do" ${lib} aria-label="Choisir dans la bibliothèque">${icon("swap")}</button></div>
     <div class="range">${field(`${path}.min`, k.min, { num: true, ph: "min", label: "Minimum" })}${field(`${path}.max`, k.max, { num: true, ph: "max", label: "Maximum" })}${unitSelect(`${path}.unit`, k.unit)}</div>
     ${field(`${path}.tip`, k.tip, { ph: "Conseil (optionnel)" })}`;
 }
@@ -64,12 +66,13 @@ function exerciseBlock(ex, i) {
   const p = `exercises.${i}`;
   const ladder = ex.ladder || [];
   return `<div class="block">
-    <div class="row">${field(`${p}.name`, ex.name, { ph: "Nom de l'exercice" })}${mini("ex", i, null, edit.exercises.length)}</div>
+    <div class="row">${picto(pictoOf(ex.name))}${field(`${p}.name`, ex.name, { ph: "Nom de l'exercice" })}${mini("ex", i, null, edit.exercises.length)}</div>
+    <button class="add" data-act="ed-do" data-op="libex" data-i="${i}">${icon("swap")}Remplacer par un exercice de la bibliothèque</button>
     ${ladder.length
       ? ladder
-          .map((k, j) => `<div class="ed-step"><div class="row between"><b class="small">Palier ${j + 1}</b>${mini("step", i, j, ladder.length)}</div>${stepFields(`${p}.ladder.${j}`, k)}
+          .map((k, j) => `<div class="ed-step"><div class="row between"><b class="small">Palier ${j + 1}</b>${mini("step", i, j, ladder.length)}</div>${stepFields(`${p}.ladder.${j}`, k, `data-op="libstep" data-i="${i}" data-j="${j}"`)}
             ${k.alt
-              ? `<div class="stack sub"><div class="row between"><span class="tag">variante maison</span><button class="iconbtn" data-act="ed-do" data-op="rmalt" data-i="${i}" data-j="${j}" aria-label="Retirer la variante">${icon("x")}</button></div>${stepFields(`${p}.ladder.${j}.alt`, k.alt)}</div>`
+              ? `<div class="stack sub"><div class="row between"><span class="tag">variante maison</span><button class="iconbtn" data-act="ed-do" data-op="rmalt" data-i="${i}" data-j="${j}" aria-label="Retirer la variante">${icon("x")}</button></div>${stepFields(`${p}.ladder.${j}.alt`, k.alt, `data-op="libalt" data-i="${i}" data-j="${j}"`)}</div>`
               : `<button class="add" data-act="ed-do" data-op="addalt" data-i="${i}" data-j="${j}">${icon("plus")}Variante maison</button>`}</div>`)
           .join("") + `<button class="add" data-act="ed-do" data-op="addstep" data-i="${i}">${icon("plus")}Palier</button>`
       : `<div class="grid2">
@@ -101,7 +104,7 @@ export function renderEditor(root, state, params) {
         : `<p class="small muted">Tu fais toutes les séries d'un exercice avant de passer au suivant.</p>`}
     </div>
     ${p.exercises.map(exerciseBlock).join("")}
-    <button class="btn quiet wide" data-act="ed-do" data-op="addex">${icon("plus")}Exercice</button>
+    <button class="btn quiet wide" data-act="ed-do" data-op="addex">${icon("plus")}Ajouter un exercice</button>
     ${(p.checks || []).length
       ? `<div class="block"><p class="eyebrow">Avant et après la séance</p>${p.checks
           .map((c, i) => `<div class="stack">${field(`checks.${i}.text`, c.text, { ph: c.when === "after" ? "Retour au calme" : "Échauffement" })}${c.alt !== undefined ? field(`checks.${i}.alt`, c.alt, { ph: "Variante maison" }) : ""}</div>`)
@@ -142,9 +145,42 @@ function leave() {
   nav.go("programs", { activity: act });
 }
 
+// Mouvement d'un palier (ou de sa variante maison) choisi dans la bibliothèque.
+function pickMove(cur, apply) {
+  openLibrary({
+    title: "Choisir le mouvement",
+    intro: cur && cur.name ? `À la place de ${cur.name}.` : "",
+    activity: edit.activity,
+    onPick(item) {
+      apply({ name: item.name, min: item.min || 5, max: item.max || 10, unit: item.unit === "s" ? "s" : "reps", tip: item.tip || "" });
+      nav.redraw();
+    },
+  });
+}
 const swap = (a, i, j) => ([a[i], a[j]] = [a[j], a[i]]);
 const OPS = {
-  addex: () => edit.exercises.push(blankExercise(edit.activity === "muscu")),
+  addex: () =>
+    openLibrary({
+      title: "Ajouter un exercice",
+      activity: edit.activity,
+      onPick(item) {
+        edit.exercises.push(exerciseFromItem(item, 3));
+        nav.redraw();
+        window.scrollTo(0, document.body.scrollHeight);
+      },
+    }),
+  libex: (i) =>
+    openLibrary({
+      title: "Remplacer",
+      intro: `À la place de ${edit.exercises[i].name || "cet exercice"}${(edit.exercises[i].ladder || []).length ? " et de ses paliers" : ""}.`,
+      activity: edit.activity,
+      onPick(item) {
+        edit.exercises[i] = exerciseFromItem(item, edit.exercises[i].sets || 3);
+        nav.redraw();
+      },
+    }),
+  libstep: (i, j) => pickMove(edit.exercises[i].ladder[j], (m) => Object.assign(edit.exercises[i].ladder[j], m)),
+  libalt: (i, j) => pickMove(edit.exercises[i].ladder[j].alt, (m) => (edit.exercises[i].ladder[j].alt = m)),
   rmex: (i) => confirm("Retirer cet exercice du programme ? Son historique reste visible.") && edit.exercises.splice(i, 1),
   exup: (i) => swap(edit.exercises, i, i - 1),
   exdown: (i) => swap(edit.exercises, i, i + 1),
