@@ -12,6 +12,7 @@ import { $, esc, fr, nav, plural } from "./dom.js";
 import { flame, icon, picto } from "./icons.js";
 import { sparkline, stackChart } from "./charts.js";
 import { teaser } from "./group.js";
+import { nextInRotation } from "../core/sessions-ab.js";
 
 const EXPORT_EVERY = 30; // jours
 const FEEL = { easy: "Facile", ok: "Bien", hard: "Dur" };
@@ -67,7 +68,7 @@ function carousel(state, firstOpen) {
   const list = slides(state);
   if (!list.length) return "";
   if (slide === null || slide >= list.length) {
-    const lastId = list[0] && state.settings.lastProgram[list[0].a.id];
+    const lastId = nextInRotation(state) || (list[0] && state.settings.lastProgram[list[0].a.id]);
     slide = Math.max(0, list.findIndex((s) => s.kind === "prog" && s.p.id === lastId));
   }
   const s = list[slide];
@@ -78,7 +79,9 @@ function carousel(state, firstOpen) {
     const p = s.p;
     const last = lastDate(state, p.id);
     const shown = p.exercises.slice(0, 6);
-    head = `<p class="eyebrow">${esc(s.a.label)}${p.layout === "circuit" ? ` · circuit ${p.rounds} tours` : ""}</p><h2>${esc(p.name)}</h2>
+    const pairs = p.layout === "pairs" ? (p.groups || []).filter((g) => !g.optional && g.id !== "FIN").length : 0;
+    const turn = p.rotation && nextInRotation(state) === p.id;
+    head = `<p class="eyebrow">${esc(s.a.label)}${p.layout === "circuit" ? ` · circuit ${p.rounds} tours` : ""}${pairs ? ` · ${pairs} paires` : ""}</p><h2>${esc(p.name)}${turn ? ` <span class="chip">À faire aujourd'hui</span>` : ""}</h2>
         <p class="small muted">${plural(p.exercises.length, "exo")} · ${last ? `dernière fois ${esc(ago(last))}` : "jamais fait"}</p>`;
     rest = `<div class="pics">${shown.map((ex) => picto(pictoOf(ex.ladder && ex.ladder.length ? ex.ladder[0].name : ex.name), "sm")).join("")}${p.exercises.length > shown.length ? `<span class="more">+${p.exercises.length - shown.length}</span>` : ""}</div>
       <button class="btn ${main ? "main" : "quiet"} wide" data-act="start" data-id="${p.id}">Démarrer</button>

@@ -364,3 +364,32 @@ test("progression : decideAll ne lit que la ligne principale, et targetOf la res
   assert.equal(sanitizeProgram(p, "cali").exercises[0].pair, "A1");
   assert.equal(sanitizeProgram(p, "cali").groups[0].rest, 90);
 });
+
+test("séances A et B : ajoutées une fois, paliers de départ, alternance", async () => {
+  const { nextInRotation, SESSION_A } = await import("../js/core/sessions-ab.js");
+  const s = starterState();
+  const a = findProgram(s, "p_A"), b = findProgram(s, "p_B");
+  assert.ok(a && b);
+  assert.equal(a.layout, "pairs");
+  assert.equal(levelOf(s, a.exercises.find((x) => x.id === "x_A_push")), 2);
+  assert.equal(nextInRotation(s), "p_A");
+  const again = upgrade(JSON.parse(JSON.stringify(s)));
+  assert.equal(again.programs.filter((p) => p.id === "p_A").length, 1);
+  s.sessions.push({ id: "s1", date: "2026-12-20", activity: "cali", programId: "p_A", entries: [] });
+  assert.equal(nextInRotation(s), "p_B");
+  s.sessions.push({ id: "s2", date: "2026-12-22", activity: "cali", programId: "p_v1", entries: [] });
+  assert.equal(nextInRotation(s), "p_B");
+  // Interdits : ni dips classiques, ni pompes pieds surélevés, ni crunchs.
+  const names = [SESSION_A, findProgram(s, "p_B")].flatMap((p) => p.exercises.flatMap((x) => x.ladder.map((k) => k.name.toLowerCase())));
+  assert.ok(!names.some((n) => /crunch|pieds sur|déclin/.test(n) || (/^dips/.test(n) && !/négatif/.test(n))));
+  // Une paire = deux exercices ; chaque exercice a une paire connue.
+  [a, b].forEach((p) => p.exercises.forEach((x) => assert.ok(p.groups.some((g) => g.id === x.pair))));
+  // Un état V2 existant (rév. 1) reçoit A et B sans perdre sa progression.
+  const old = JSON.parse(JSON.stringify(s));
+  old.programs = old.programs.filter((p) => !p.rotation);
+  old.settings.baseRev = 1;
+  old.progress.x_push = { step: "k_push_2", transition: null, also: [] };
+  const up = upgrade(old);
+  assert.ok(findProgram(up, "p_A"));
+  assert.equal(up.progress.x_push.step, "k_push_2");
+});

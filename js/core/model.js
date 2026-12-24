@@ -200,6 +200,7 @@ export function copyProgram(p, name) {
   const c = clone(p);
   c.id = newId("p");
   c.name = name || `${p.name} (copie)`;
+  delete c.rotation; // une copie n'entre pas dans l'alternance A / B
   c.exercises.forEach((ex) => {
     ex.id = newId("x");
     (ex.ladder || []).forEach((k) => (k.id = newId("k")));

@@ -97,8 +97,10 @@ export function renderEditor(root, state, params) {
       <div class="grow"><p class="eyebrow">${esc(activity(p.activity).label)}</p><h2>Mon programme</h2></div></div>
     <div class="block">
       <label class="label">Nom${field("name", p.name, { ph: "Nom du programme" })}</label>
-      <div class="seg"><button data-act="ed-layout" data-v="sets" aria-pressed="${p.layout === "sets"}">Séries par exercice</button><button data-act="ed-layout" data-v="circuit" aria-pressed="${p.layout === "circuit"}">Circuit en tours</button></div>
-      ${p.layout === "circuit"
+      ${p.layout === "pairs"
+        ? `<p class="small muted">Séance en paires : tu alternes les deux exercices d'une paire, repos après la paire. Les niveaux avancent tout seuls.</p>`
+        : `<div class="seg"><button data-act="ed-layout" data-v="sets" aria-pressed="${p.layout === "sets"}">Séries par exercice</button><button data-act="ed-layout" data-v="circuit" aria-pressed="${p.layout === "circuit"}">Circuit en tours</button></div>`}
+      ${p.layout === "pairs" ? "" : p.layout === "circuit"
         ? `<div class="row between"><span>Tours du circuit</span><div class="stepper"><button data-act="ed-rounds" data-d="-1" aria-label="Moins">${icon("minus")}</button><span class="num">${p.rounds}</span><button data-act="ed-rounds" data-d="1" aria-label="Plus">${icon("plus")}</button></div></div>
            <label class="label">Repos entre les tours${field("rest", p.rest, { ph: "Ex. 1 min 30 entre chaque tour" })}</label>`
         : `<p class="small muted">Tu fais toutes les séries d'un exercice avant de passer au suivant.</p>`}

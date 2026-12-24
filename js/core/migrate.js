@@ -3,6 +3,7 @@
 import { V1_DEFAULT } from "./v1-default.js";
 import { SCHEMA, clone, emptyState, entryFor, sanitizeProgram } from "./model.js";
 import { ABS_PROGRAM } from "./library.js";
+import { AB, abProgram, abStart } from "./sessions-ab.js";
 
 const V1_PROGRAM_KEYS = ["name", "rounds", "restBetweenRounds", "warmup", "mobility", "cooldown", "exercises"];
 export const V1_PROGRAM_ID = "p_v1";
@@ -149,7 +150,7 @@ export function migrateV1(v1) {
 // plus de Superman à la maison (rowing sous une table), des crunchs à la place des relevés de genoux allongé,
 // des dips sur chaise puis des dips négatifs à la maison. Un mouvement remplacé change d'identifiant
 // (son historique reste à part) et la progression qui le pointait suit.
-export const BASE_REV = 1;
+export const BASE_REV = 2;
 const TABLE_ROW = (min, max) => ({ name: "Rowing sous une table", min, max, unit: "reps", tip: "Allongé sous une table solide, tire la poitrine vers le bord" });
 const PULL_ALTS = [TABLE_ROW(6, 10), TABLE_ROW(8, 12), TABLE_ROW(10, 15), TABLE_ROW(12, 20)];
 export function refreshBaseProgram(p, progress = {}) {
@@ -169,10 +170,21 @@ export function refreshBaseProgram(p, progress = {}) {
   });
   return p;
 }
+// Rév. 2 : séances A et B en paires, ajoutées une fois (rien d'autre ne change).
 export function refreshBase(s) {
-  if ((s.settings.baseRev || 0) >= BASE_REV) return s;
-  s.programs.forEach((p) => p.exercises.some((ex) => /^x_(pull|abs|dips)$/.test(ex.id)) && refreshBaseProgram(p, s.progress));
-  if (!s.programs.some((p) => p.name === ABS_PROGRAM.name)) s.programs.push(sanitizeProgram(ABS_PROGRAM, "cali"));
+  const rev = s.settings.baseRev || 0;
+  if (rev >= BASE_REV) return s;
+  if (rev < 1) {
+    s.programs.forEach((p) => p.exercises.some((ex) => /^x_(pull|abs|dips)$/.test(ex.id)) && refreshBaseProgram(p, s.progress));
+    if (!s.programs.some((p) => p.name === ABS_PROGRAM.name)) s.programs.push(sanitizeProgram(ABS_PROGRAM, "cali"));
+  }
+  if (rev < 2) {
+    AB.forEach((tpl) => {
+      if (s.programs.some((p) => p.id === tpl.id)) return;
+      s.programs.push(abProgram(tpl));
+      Object.entries(abStart(tpl)).forEach(([id, pr]) => (s.progress[id] = s.progress[id] || pr));
+    });
+  }
   s.settings.baseRev = BASE_REV;
   return s;
 }
