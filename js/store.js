@@ -5,6 +5,7 @@ import { clone, copyProgram, draftFrom, draftFromSession, entryFor, emptyState, 
 import { starterState } from "./core/catalog.js";
 import { topUpFromV1, upgrade } from "./core/migrate.js";
 import { readyForNext } from "./core/stats.js";
+import { decideAll, isAuto } from "./core/progress.js";
 
 const KEY = "calliboss.v2";
 const KEY_V1 = "calliboss.v1"; // jamais modifiée ni supprimée : c'est la sauvegarde de la V1
@@ -134,6 +135,19 @@ export function draftAddSet(ei) {
 export function draftRemoveSet(ei) {
   const e = state.draft.entries[ei];
   if (e.sets.length > 1) e.sets.pop();
+  touch();
+  commit();
+}
+// Ressenti d'une série (facile / OK / dur) ; le même bouton une seconde fois l'efface.
+export function draftFeel(ei, si, feel) {
+  const set = state.draft.entries[ei].sets[si];
+  set.feel = set.feel === feel ? null : feel;
+  touch();
+  commit();
+}
+// Douleur notée sur 10 après un exercice (0 : aucune).
+export function draftPain(ei, n) {
+  state.draft.entries[ei].pain = Math.max(0, Math.min(10, n));
   touch();
   commit();
 }
@@ -281,9 +295,41 @@ export function validateDraft(feel, note) {
   state.sessions.push(session);
   state.sessions.sort((a, b) => a.date.localeCompare(b.date));
   state.draft = null;
-  if (p) state.proposals = readyForNext(state, p);
+  lastDecisions = null;
+  if (isAuto(p)) applyDecisions(p, session);
+  else if (p) state.proposals = readyForNext(state, p);
   commit();
   return session;
+}
+
+// ---------- Progression automatique (séances en paires) ----------
+// Niveau et objectifs de la prochaine séance, appliqués d'office. Annulable juste après.
+let lastDecisions = null;
+function applyDecisions(p, session) {
+  const decisions = decideAll(state, p, session);
+  if (!decisions.length) return;
+  const before = clone({ progress: state.progress, log: state.progressLog.length });
+  decisions.forEach((d) => {
+    const ex = findExercise(state, d.exId);
+    const step = ex.ladder[d.level];
+    const pr = state.progress[ex.id] || {};
+    const also = (pr.also || []).filter((id) => id !== step.id);
+    state.progress[ex.id] = { step: step.id, transition: null, also, targets: d.targets };
+    if (d.level !== d.from) state.progressLog.push({ date: session.date, exId: ex.id, stepId: step.id, name: step.name, dir: d.level > d.from ? 1 : -1 });
+  });
+  state.proposals = state.proposals.filter((id) => !p.exercises.some((ex) => ex.id === id));
+  lastDecisions = { decisions, before, session: session.id };
+}
+export function takeDecisions() {
+  return lastDecisions ? lastDecisions.decisions : [];
+}
+export function undoDecisions() {
+  if (!lastDecisions) return false;
+  state.progress = lastDecisions.before.progress;
+  state.progressLog.length = lastDecisions.before.log;
+  lastDecisions = null;
+  commit();
+  return true;
 }
 // Rouvre une séance pour la corriger : elle redevient le brouillon et sera réenregistrée à sa date.
 export function reopenSession(id) {

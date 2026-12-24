@@ -11,6 +11,7 @@ import { readyForNext, deltas, milestones, weekProgress, lastPerf, setsText } fr
 import { runLimit, runWarnings } from "../js/core/run.js";
 import { summary, feedEvents, readMember, challenge, validImage, AVATAR_MAX } from "../js/core/share.js";
 import { mondayOf, addDays, today } from "../js/core/dates.js";
+import { decide, decideAll, targetOf } from "../js/core/progress.js";
 import { toDocs, fromDocs, merge3, firstMerge, diff, sigs } from "../js/core/docs.js";
 
 // État V1 réaliste : paliers montés, transition, palier en plus, bonus, variante maison, course, poids, brouillon.
@@ -289,4 +290,77 @@ test("stats : semaines, totaux, progrès par mouvement", async () => {
   const pompes = movements(s).find((m) => m.name === "Pompes");
   assert.equal(pompes.best, 16);
   assert.deepEqual(improvement(pompes), { from: 22, to: 30, pct: 36 });
+});
+
+// ---------- Progression automatique (séances en paires) ----------
+const st = (name, min, max, unit = "reps") => ({ id: `k_${name}`, name, min, max, unit });
+const line = (reps, extra = {}) => ({ sets: reps.map((n) => ({ n })), ...extra });
+
+test("progression : max partout → niveau suivant, objectif au min", () => {
+  const d = decide({ step: st("a", 8, 12), level: 1, count: 3, sets: 3, entry: line([12, 12, 12]), prev: st("p", 8, 12), next: st("n", 6, 10) });
+  assert.equal(d.move, "up");
+  assert.equal(d.level, 2);
+  assert.deepEqual(d.targets, [6, 6, 6]);
+});
+
+test("progression : dans la fourchette → +1 rep sur la série la plus faible", () => {
+  const d = decide({ step: st("a", 8, 12), level: 0, count: 2, sets: 3, entry: line([12, 10, 9]), next: st("n", 6, 10) });
+  assert.equal(d.move, "plus");
+  assert.deepEqual(d.targets, [12, 10, 10]);
+});
+
+test("progression : sous le min → on reste, objectif au min", () => {
+  const d = decide({ step: st("a", 8, 12), level: 1, count: 3, sets: 3, entry: line([9, 7, 6]), prev: st("p", 8, 12) });
+  assert.equal(d.move, "stay");
+  assert.equal(d.level, 1);
+  assert.deepEqual(d.targets, [8, 8, 8]);
+});
+
+test("progression : série manquante = sous le min", () => {
+  const d = decide({ step: st("a", 8, 12), level: 0, count: 2, sets: 3, entry: line([12, 12]) });
+  assert.equal(d.move, "stay");
+});
+
+test("progression : douleur > 3 → niveau précédent, même au max", () => {
+  const d = decide({ step: st("a", 8, 12), level: 2, count: 3, sets: 3, entry: line([12, 12, 12], { pain: 4 }), prev: st("p", 10, 15) });
+  assert.equal(d.move, "down");
+  assert.equal(d.level, 1);
+  assert.deepEqual(d.targets, [10, 10, 10]);
+  const first = decide({ step: st("a", 8, 12), level: 0, count: 3, sets: 3, entry: line([12, 12, 12], { pain: 5 }) });
+  assert.equal(first.move, "stay");
+  const ok = decide({ step: st("a", 8, 12), level: 2, count: 3, sets: 3, entry: line([12, 12, 12], { pain: 3 }), prev: st("p", 10, 15) });
+  assert.notEqual(ok.move, "down");
+});
+
+test("progression : gainage → +5 s, puis version plus dure à 60 s", () => {
+  const plank = st("planche", 45, 60, "s");
+  const plus = decide({ step: plank, level: 1, count: 4, sets: 3, entry: line([60, 50, 45]), next: st("bras", 45, 60, "s") });
+  assert.deepEqual(plus.targets, [60, 50, 50]);
+  const up = decide({ step: plank, level: 1, count: 4, sets: 3, entry: line([60, 60, 65]), next: st("bras", 45, 60, "s") });
+  assert.equal(up.move, "up");
+  assert.deepEqual(up.targets, [45, 45, 45]);
+});
+
+test("progression : tout dur → pas de +1", () => {
+  const e = { sets: [{ n: 10, feel: "hard" }, { n: 9, feel: "hard" }, { n: 9, feel: "hard" }] };
+  assert.equal(decide({ step: st("a", 8, 12), level: 0, count: 1, sets: 3, entry: e }).move, "stay");
+});
+
+test("progression : decideAll ne lit que la ligne principale, et targetOf la ressort", () => {
+  const ex = { id: "x_t", name: "Pompes", pair: "A1", sets: 2, unit: "reps", ladder: [st("mur", 8, 12), st("haut", 8, 12)] };
+  const p = { id: "p_t", activity: "cali", name: "T", layout: "pairs", groups: [{ id: "A1", rest: 90 }], checks: [], exercises: [ex] };
+  const state = { ...starterState(), programs: [p], progress: {} };
+  const d = draftFrom(state, p, "2026-12-24", "parc");
+  assert.equal(d.entries[0].pair, "A1");
+  d.entries[0].sets = [{ n: 12, feel: "ok" }, { n: 11 }];
+  d.entries[0].pain = 2;
+  const s = sessionFrom(d, p, null, "");
+  assert.equal(s.entries[0].sets[0].feel, "ok");
+  assert.equal(s.entries[0].pain, 2);
+  const [dec] = decideAll(state, p, s);
+  assert.equal(dec.move, "plus");
+  state.progress.x_t = { step: "k_mur", targets: dec.targets };
+  assert.equal(targetOf(state, d.entries[0], 1), 12);
+  assert.equal(sanitizeProgram(p, "cali").exercises[0].pair, "A1");
+  assert.equal(sanitizeProgram(p, "cali").groups[0].rest, 90);
 });

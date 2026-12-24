@@ -83,11 +83,17 @@ export function entryFor(ex, level, home, count, tag = "") {
   const sets = Array.from({ length: Math.max(1, count) }, () => ({ n: 0 }));
   if (hasLadder(ex)) {
     const st = stepView(ex.ladder[Math.max(0, Math.min(level, ex.ladder.length - 1))], home);
-    return { exId: ex.id, stepId: st.id, name: st.name, unit: st.unit, loaded: !!ex.loaded, home: st.home, tag, min: st.min, max: st.max, tip: st.tip, sets, note: "" };
+    return pairOf(ex, { exId: ex.id, stepId: st.id, name: st.name, unit: st.unit, loaded: !!ex.loaded, home: st.home, tag, min: st.min, max: st.max, tip: st.tip, sets, note: "" });
   }
   const out = { exId: ex.id, stepId: null, name: ex.name, unit: ex.unit || "reps", loaded: !!ex.loaded, home: false, tag, sets, note: "" };
   if (ex.min) Object.assign(out, { min: ex.min, max: ex.max || ex.min, tip: ex.tip || "" });
-  return out;
+  return pairOf(ex, out);
+}
+// Séance en paires : la ligne garde sa paire (A1, A2…) et sait si elle est facultative.
+function pairOf(ex, e) {
+  if (ex.pair) e.pair = ex.pair;
+  if (ex.optional) e.optional = true;
+  return e;
 }
 
 export function setsCount(program, ex) {
@@ -132,17 +138,27 @@ export function topKg(sets) {
   return Math.max(0, ...(sets || []).filter((s) => s.n > 0).map((s) => s.kg || 0));
 }
 
+const FEELS = ["easy", "ok", "hard"];
+const setOut = (e) => (s) => {
+  const o = e.loaded ? { n: s.n || 0, kg: s.kg || 0 } : { n: s.n || 0 };
+  if (FEELS.includes(s.feel) && s.n > 0) o.feel = s.feel;
+  return o;
+};
+
 // Séance enregistrée à partir d'un brouillon : autonome, elle ne relit plus jamais le programme.
 export function sessionFrom(draft, program, feel, note) {
   const entries = draft.entries
     .filter((e) => filled(e.sets) > 0)
     .map((e) => {
-      const out = { exId: e.exId, stepId: e.stepId, name: e.name, unit: e.unit, loaded: !!e.loaded, home: !!e.home, tag: e.tag || "", sets: e.sets.map((s) => (e.loaded ? { n: s.n || 0, kg: s.kg || 0 } : { n: s.n || 0 })) };
+      const out = { exId: e.exId, stepId: e.stepId, name: e.name, unit: e.unit, loaded: !!e.loaded, home: !!e.home, tag: e.tag || "", sets: e.sets.map(setOut(e)) };
       if (e.note) out.note = e.note;
+      if (e.pain) out.pain = e.pain;
+      if (e.pair) out.pair = e.pair;
+      if (e.optional) out.optional = true;
       return out;
     });
   const checks = (program && program.checks) || [];
-  const main = draft.entries.filter((e) => !e.tag);
+  const main = draft.entries.filter((e) => !e.tag && !e.optional);
   const complete = main.length > 0 && main.every((e) => e.sets.length > 0 && filled(e.sets) === e.sets.length) && checks.every((c) => draft.checks[c.id]);
   return { id: draft.id, date: draft.date, activity: draft.activity, programId: draft.programId, programName: draft.programName, place: draft.place, complete, checks: { ...draft.checks }, entries, feel: feel || null, note: note || "" };
 }
@@ -197,8 +213,11 @@ export function sanitizeProgram(raw, activity) {
   const num = (v, d) => (Number.isFinite(+v) && +v > 0 ? Math.min(+v, 999) : d);
   const unit = (u) => (u === "s" ? "s" : "reps");
   const step = (k) => ({ name: str(k.name, 80), min: num(k.min, 1), max: num(k.max, 10), unit: unit(k.unit), tip: str(k.tip, 160) });
+  const pairs = raw.layout === "pairs";
   const exercises = (Array.isArray(raw.exercises) ? raw.exercises : []).slice(0, 30).map((ex) => {
     const out = { id: newId("x"), name: str(ex.name, 80) || "Exercice", unit: unit(ex.unit), loaded: !!ex.loaded, sets: Math.min(num(ex.sets, 3), 12) };
+    if (pairs && ex.pair) out.pair = str(ex.pair, 12);
+    if (pairs && ex.optional) out.optional = true;
     if (+ex.min > 0) Object.assign(out, { min: num(ex.min, 1), max: num(ex.max, num(ex.min, 1)), tip: str(ex.tip, 160) });
     if (Array.isArray(ex.ladder) && ex.ladder.length)
       out.ladder = ex.ladder.slice(0, 12).map((k) => {
@@ -212,7 +231,8 @@ export function sanitizeProgram(raw, activity) {
     id: newId("p"),
     activity,
     name: str(raw.name, 60) || "Programme",
-    layout: raw.layout === "circuit" ? "circuit" : "sets",
+    layout: ["circuit", "pairs"].includes(raw.layout) ? raw.layout : "sets",
+    ...(pairs ? { groups: (Array.isArray(raw.groups) ? raw.groups : []).slice(0, 12).map((g) => ({ id: str(g.id, 12), label: str(g.label, 40), rest: Math.min(num(g.rest, 90), 600), optional: !!g.optional })) } : {}),
     rounds: Math.min(num(raw.rounds, 3), 10),
     rest: str(raw.rest, 120),
     checks: (Array.isArray(raw.checks) ? raw.checks : []).slice(0, 8).map((c, i) => {

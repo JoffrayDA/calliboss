@@ -27,6 +27,7 @@ const FILES = [
   "js/core/library.js",
   "js/core/run.js",
   "js/core/stats.js",
+  "js/core/progress.js",
   "js/core/share.js",
   "js/core/docs.js",
   "js/cloud/firebase.js",
