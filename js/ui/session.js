@@ -89,7 +89,7 @@ function stepButton(state, d, e, i) {
   return `<button class="steppick" data-act="steps" data-e="${i}">${icon("steps")}<span>Palier ${lvl + 1} sur ${ex.ladder.length}${more ? ` · ${more} en plus` : ""}</span><b>Changer ou cumuler</b></button>`;
 }
 
-function entryCard(state, d, e, i) {
+function entryCard(state, d, e, i, badge = "") {
   const last = lastPerf(state, e, d.id);
   const unit = unitLabel(e.unit);
   const tags = [e.home ? "maison" : "", e.eased ? "plus facile" : e.tag === "extra" ? "en plus" : "", e.tag === "bonus" ? "bonus" : ""].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join(" ");
@@ -108,7 +108,7 @@ function entryCard(state, d, e, i) {
     })
     .join("");
   return `<div class="block" data-entry="${i}">
-    <div class="row" style="align-items:flex-start">${picto(pictoOf(e.name))}<div class="grow"><h2>${esc(e.name)}</h2>${tags ? `<p>${tags}</p>` : ""}${hint ? `<p class="small muted">${esc(hint)}</p>` : ""}
+    <div class="row" style="align-items:flex-start">${badge ? `<span class="pic-wrap">${picto(pictoOf(e.name))}${badge}</span>` : picto(pictoOf(e.name))}<div class="grow"><h2>${esc(e.name)}</h2>${tags ? `<p>${tags}</p>` : ""}${hint ? `<p class="small muted">${esc(hint)}</p>` : ""}
       ${last ? `<p class="small muted">Dernière fois (${esc(prettyDate(last.date))}) : <b>${esc(setsText(last.sets, last.loaded))}</b></p>` : ""}
       ${stepButton(state, d, e, i)}</div>
       <button class="iconbtn" data-act="edit" data-e="${i}" aria-label="Modifier ${esc(e.name)}">${icon("pen")}</button></div>
@@ -129,23 +129,52 @@ function painRow(e, i) {
     <div class="painrow" role="group" aria-label="Douleur sur 10">${Array.from({ length: 11 }, (_, n) => `<button data-act="pain" data-e="${i}" data-v="${n}" aria-pressed="${n === v}" class="${n > PAIN_LIMIT ? "hi" : ""}">${n}</button>`).join("")}</div></div>`;
 }
 
-// Séance en paires : les exercices de chaque paire ensemble, sous leur titre et leur repos.
+// Où j'en suis dans la paire : une pastille par tour, un point par exercice (plein = série notée).
+function roundsHtml(d, pair) {
+  const mains = d.entries.filter((x) => x.pair === pair && !x.tag && x.exId);
+  const exIds = [...new Set(mains.map((x) => x.exId))];
+  const rounds = Math.max(0, ...exIds.map((id) => chain(d, id).length));
+  const now = Array.from({ length: rounds }, (_, j) => j).find((j) => !roundDone(d, pair, j));
+  return Array.from({ length: rounds }, (_, j) => {
+    const dots = exIds.map((id, k) => `<i class="${(chain(d, id)[j] || {}).n > 0 ? "on" : ""}">${k + 1}</i>`).join("");
+    return `<span class="round ${roundDone(d, pair, j) ? "done" : j === now ? "now" : ""}">Tour ${j + 1}${dots}</span>`;
+  }).join("");
+}
+
+// Séance en paires : un seul cadre par paire. En tête le nom de la paire, puis l'exercice 1,
+// « puis » l'exercice 2, et en pied le repos qui vient après les deux.
 function pairsBody(state, d, p) {
   const used = new Set();
-  const card = (i) => (used.add(i), entryCard(state, d, d.entries[i], i));
   const html = ((p && p.groups) || [])
     .map((g) => {
       const ids = d.entries.map((e, i) => (e.pair === g.id ? i : -1)).filter((i) => i >= 0);
       if (!ids.length) return "";
-      const name = g.id === "FIN" ? "Fin" : g.id;
-      const how = ids.filter((i) => !d.entries[i].tag).length > 1 ? `alterne, repos ${clock(g.rest)} après la paire` : `repos ${clock(g.rest)}`;
-      return `<div class="pairbox${g.optional ? " opt" : ""}">
-        <div class="row between pairhead"><div class="grow"><p class="eyebrow">${esc(name)} · ${how}</p><p class="small muted">${esc(g.label)}</p></div>
-          <button class="btn quiet sm" data-act="rest" data-sec="${g.rest}" aria-label="Repos ${clock(g.rest)}">${icon("timer")}${clock(g.rest)}</button></div>
-        ${ids.map(card).join("")}</div>`;
+      const pair = ids.filter((i) => !d.entries[i].tag).length > 1;
+      const rounds = Math.max(...ids.map((i) => d.entries[i].sets.length));
+      let n = 0;
+      const body = ids
+        .map((i) => {
+          used.add(i);
+          const main = !d.entries[i].tag;
+          if (main) n++;
+          const link = main && n > 1 ? `<div class="pairlink" aria-hidden="true"><span>puis</span></div>` : "";
+          return link + entryCard(state, d, d.entries[i], i, pair && main ? `<b class="pairno">${n}</b>` : "");
+        })
+        .join("");
+      const tag = g.id === "FIN" ? "Fin" : g.id;
+      const track = pair ? `<div class="rounds" data-rounds="${esc(g.id)}">${roundsHtml(d, g.id)}</div>` : "";
+      const how = pair ? `Fais 1 puis 2, ${rounds} fois` : `${rounds} séries`;
+      const foot = pair ? `Repos ${clock(g.rest)} après les deux, puis on recommence` : `Repos ${clock(g.rest)} entre les séries`;
+      return `<section class="pairbox${g.optional ? " opt" : ""}" aria-label="${pair ? "Paire" : "Bloc"} ${esc(tag)}">
+        <div class="pairhead row"><span class="pairtag">${esc(tag)}</span>
+          <div class="grow"><p class="eyebrow">${pair ? "Paire" : "Bloc"}${g.optional ? " · facultatif" : ""}</p><p class="pairhow">${how}</p></div>
+          <button class="btn quiet sm" data-act="rest" data-sec="${g.rest}" aria-label="Lancer le repos ${clock(g.rest)}">${icon("timer")}${clock(g.rest)}</button></div>
+        ${track}
+        ${body}
+        <p class="pairfoot">${icon("timer")}${foot}</p></section>`;
     })
     .join("");
-  return html + d.entries.map((_, i) => (used.has(i) ? "" : card(i))).join("");
+  return html + d.entries.map((e, i) => (used.has(i) ? "" : entryCard(state, d, e, i))).join("");
 }
 
 function countChip(d) {
@@ -168,7 +197,7 @@ export function render(root, state) {
     ${hasAlt(p) ? `<div class="seg"><button data-act="place" data-place="parc" aria-pressed="${d.place !== "maison"}">Dehors</button><button data-act="place" data-place="maison" aria-pressed="${d.place === "maison"}">Plan B maison</button></div>` : ""}
     ${checkList(d, p, "before")}
     ${p && d.layout === "circuit" ? `<p class="small muted">Circuit : enchaîne les exercices dans l'ordre, puis recommence.${p.rest ? ` ${esc(p.rest)}.` : ""}</p>` : ""}
-    ${auto(d) ? `<p class="small muted">Alterne les deux exercices d'une paire, série par série. Le repos démarre tout seul quand la paire est faite. Note tes reps, ton ressenti, et une douleur si tu en as.</p>` : ""}
+    ${auto(d) ? `<p class="small muted">Chaque cadre est une paire : une série du 1, une série du 2, puis repos. Le minuteur part tout seul.</p>` : ""}
     ${auto(d) ? pairsBody(state, d, p) : d.entries.map((e, i) => entryCard(state, d, e, i)).join("")}
     ${!d.entries.length ? `<div class="block"><p>Séance libre : ajoute tes exercices au fur et à mesure. À la fin, tu pourras la garder comme programme.</p></div>` : ""}
     <div class="row">
@@ -194,6 +223,8 @@ export const inputs = {
     const was = ent.pair ? roundDone(draft(), ent.pair, roundIndex(draft(), +e, +s)) : true;
     store.draftSet(+e, +s, f, v);
     restAfter(+e, +s, was);
+    const box = ent.pair && document.querySelector(`[data-rounds="${ent.pair}"]`);
+    if (box) box.innerHTML = roundsHtml(draft(), ent.pair);
     if (f === "n") el.closest(".set").querySelector(".tick").setAttribute("aria-pressed", v > 0);
     $("#ses-count").textContent = countChip(draft());
   },

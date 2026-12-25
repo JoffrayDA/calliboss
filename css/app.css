@@ -325,10 +325,28 @@ p { margin: 0; }
 .tone-o .chip, .tone-s .chip { background: rgba(0, 0, 0, 0.14); color: var(--ink); }
 
 /* Séance en paires */
-.pairbox { display: flex; flex-direction: column; gap: 10px; }
-.pairhead { border-left: 3px solid var(--orange); padding-left: 10px; }
-.pairbox.opt .pairhead { border-left-color: var(--muted); }
+.pairbox { display: flex; flex-direction: column; gap: 0; border-radius: calc(var(--r-block) + 4px); box-shadow: inset 0 0 0 2px var(--orange); padding: 4px; background: color-mix(in srgb, var(--orange) 8%, transparent); }
+.pairbox.opt { box-shadow: inset 0 0 0 2px var(--raised); background: none; }
+.pairhead { padding: 10px 10px 12px; gap: 12px; }
 .pairhead .btn.sm { flex: none; }
+.pairtag { flex: none; min-width: 52px; height: 52px; padding: 0 8px; border-radius: 14px; background: var(--orange); color: var(--on-accent); font-family: var(--display); font-weight: 700; font-size: 26px; display: grid; place-items: center; letter-spacing: 0.02em; }
+.pairbox.opt .pairtag { background: var(--raised); color: var(--fg); }
+.pairhow { margin: 2px 0 0; font-weight: 600; font-size: 16px; }
+.pairfoot { margin: 0; padding: 12px 10px 8px; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--orange); }
+.pairbox.opt .pairfoot { color: var(--muted); }
+.pairfoot svg { width: 18px; height: 18px; flex: none; }
+.pairbox > .block + .block { margin-top: 8px; }
+.pairlink { position: relative; height: 34px; display: grid; place-items: center; }
+.pairlink::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; background: var(--orange); }
+.pairlink span { position: relative; background: var(--orange); color: var(--on-accent); font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding: 3px 10px; border-radius: 999px; }
+.rounds { display: flex; gap: 6px; padding: 0 6px 10px; }
+.round { flex: 1; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 34px; border-radius: 10px; background: var(--surface); font-size: 13px; font-weight: 600; color: var(--muted); }
+.round i { font-style: normal; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.round i.on { background: var(--orange); color: var(--on-accent); box-shadow: none; }
+.round.now { box-shadow: inset 0 0 0 2px var(--orange); color: var(--fg); }
+.round.done { color: var(--orange); }
+.pic-wrap { position: relative; flex: none; }
+.pairno { position: absolute; top: -8px; left: -8px; width: 24px; height: 24px; border-radius: 50%; background: var(--orange); color: var(--on-accent); font-family: var(--display); font-size: 15px; display: grid; place-items: center; box-shadow: 0 0 0 3px var(--surface); }
 .set .feels { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: -2px; }
 .feels button { min-height: 32px; border-radius: 8px; background: var(--raised); color: var(--muted); font-size: 13px; font-weight: 600; }
 .feels button[aria-pressed="true"] { background: var(--sky); color: var(--on-sky); }
