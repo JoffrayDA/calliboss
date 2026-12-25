@@ -323,3 +323,19 @@ p { margin: 0; }
 .tone-o .dots i, .tone-s .dots i { background: rgba(0, 0, 0, 0.18); }
 .tone-o .dots i.on, .tone-s .dots i.on { background: var(--ink); }
 .tone-o .chip, .tone-s .chip { background: rgba(0, 0, 0, 0.14); color: var(--ink); }
+
+/* Séance en paires */
+.pairbox { display: flex; flex-direction: column; gap: 10px; }
+.pairhead { border-left: 3px solid var(--orange); padding-left: 10px; }
+.pairbox.opt .pairhead { border-left-color: var(--muted); }
+.pairhead .btn.sm { flex: none; }
+.set .feels { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: -2px; }
+.feels button { min-height: 32px; border-radius: 8px; background: var(--raised); color: var(--muted); font-size: 13px; font-weight: 600; }
+.feels button[aria-pressed="true"] { background: var(--sky); color: var(--on-sky); }
+.pain { display: flex; flex-direction: column; gap: 6px; }
+.painrow { display: grid; grid-template-columns: repeat(11, 1fr); gap: 3px; }
+.painrow button { min-height: 34px; border-radius: 8px; background: var(--raised); color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.painrow button.hi { color: var(--bad); }
+.painrow button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.painrow button.hi[aria-pressed="true"] { background: var(--bad); color: var(--bg); }
+.num.bad { color: var(--bad); }

@@ -4,10 +4,11 @@ import { activity } from "../core/catalog.js";
 import { extrasOf, filled, findExercise, findProgram, levelOf, stepView } from "../core/model.js";
 import { lastPerf, setsText } from "../core/stats.js";
 import * as store from "../store.js";
-import { $, closeSheet, esc, fr, nav, openSheet, startRest, stopRest, toast, unitLabel } from "./dom.js";
+import { $, closeSheet, esc, fr, nav, openSheet, plural, startRest, stopRest, toast, unitLabel } from "./dom.js";
 import { icon, picto } from "./icons.js";
 import { pictoOf } from "../core/library.js";
 import { openLibrary } from "./library.js";
+import { PAIN_LIMIT, decisionText, targetOf } from "../core/progress.js";
 
 const draft = () => store.getState().draft;
 const program = () => {
@@ -16,9 +17,50 @@ const program = () => {
 };
 const hasAlt = (p) => !!p && (p.exercises.some((ex) => (ex.ladder || []).some((k) => k.alt)) || (p.checks || []).some((c) => c.alt));
 const setWord = (d) => (d.layout === "circuit" ? "Tour" : "Série");
+const auto = (d) => d.layout === "pairs";
+const clock = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+const FEELS = [["easy", "Facile"], ["ok", "OK"], ["hard", "Dur"]];
 
-// Valeur proposée pour une série vide : la même série la dernière fois, sinon le minimum du palier.
+// Séries d'un exercice de la paire mises bout à bout : sa ligne principale, puis la version
+// plus facile ajoutée en cours de route pour finir (douleur).
+function chain(d, exId) {
+  return d.entries.filter((x) => x.exId === exId && (!x.tag || x.eased)).flatMap((x) => x.sets);
+}
+// Rang de la série si dans cette suite (la série 1 de la ligne plus facile suit la dernière de la principale).
+function roundIndex(d, ei, si) {
+  const e = d.entries[ei];
+  let j = si;
+  for (let k = 0; k < ei; k++) if (d.entries[k].exId === e.exId && (!d.entries[k].tag || d.entries[k].eased)) j += d.entries[k].sets.length;
+  return j;
+}
+// Paire : la série j de chaque exercice de la paire est notée.
+function roundDone(d, pair, j) {
+  const ids = [...new Set(d.entries.filter((x) => x.pair === pair && !x.tag && x.exId).map((x) => x.exId))];
+  return ids.length > 0 && ids.every((id) => {
+    const sets = chain(d, id);
+    return sets[j] && sets[j].n > 0;
+  });
+}
+function groupOf(pair) {
+  const p = program();
+  return pair && p && p.groups ? p.groups.find((g) => g.id === pair) || null : null;
+}
+// Séance en paires : le repos démarre tout seul quand la paire vient d'être bouclée pour cette série.
+function restAfter(ei, si, wasDone) {
+  const d = draft();
+  const e = d.entries[ei];
+  if (!auto(d) || !e || !e.pair || wasDone || !roundDone(d, e.pair, roundIndex(d, ei, si))) return;
+  const g = groupOf(e.pair);
+  if (g && g.rest) startRest(g.rest);
+}
+
+// Valeur proposée pour une série vide. Séance en paires : l'objectif fixé par la progression.
+// Sinon : la même série la dernière fois, sinon le minimum du palier.
 function suggestion(state, d, e, j) {
+  if (auto(d) && e.exId && !e.tag) {
+    const t = targetOf(state, e, j);
+    if (t) return t;
+  }
   const last = lastPerf(state, e, d.id);
   if (last && last.sets[j] && last.sets[j].n > 0) return last.sets[j].n;
   if (last) {
@@ -49,8 +91,9 @@ function stepButton(state, d, e, i) {
 function entryCard(state, d, e, i) {
   const last = lastPerf(state, e, d.id);
   const unit = unitLabel(e.unit);
-  const tags = [e.home ? "maison" : "", e.tag === "extra" ? "en plus" : "", e.tag === "bonus" ? "bonus" : ""].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join(" ");
-  const hint = [e.min ? `${e.min} à ${e.max} ${unit}` : "", e.tip || ""].filter(Boolean).join(" · ");
+  const tags = [e.home ? "maison" : "", e.eased ? "plus facile" : e.tag === "extra" ? "en plus" : "", e.tag === "bonus" ? "bonus" : ""].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join(" ");
+  const targets = auto(d) && e.exId && !e.tag ? e.sets.map((_, j) => targetOf(state, e, j)) : [];
+  const hint = [e.min ? `${e.min} à ${e.max} ${unit}` : "", targets.some(Boolean) ? `objectif ${targets.join(" · ")}` : "", e.tip || ""].filter(Boolean).join(" · ");
   const rows = e.sets
     .map((s, j) => {
       const sug = suggestion(state, d, e, j);
@@ -59,6 +102,7 @@ function entryCard(state, d, e, i) {
         <div class="field"><input id="n${i}-${j}" inputmode="numeric" value="${s.n > 0 ? s.n : ""}" placeholder="${sug || "–"}" data-in="set" data-e="${i}" data-s="${j}" data-f="n"><span>${unit}</span></div>
         ${e.loaded ? `<div class="field"><input id="k${i}-${j}" inputmode="decimal" value="${s.kg ? fr(s.kg) : ""}" placeholder="0" aria-label="Charge en kilos" data-in="set" data-e="${i}" data-s="${j}" data-f="kg"><span>kg</span></div>` : ""}
         <button class="tick" data-act="tick" data-e="${i}" data-s="${j}" data-sug="${sug}" aria-pressed="${s.n > 0}" aria-label="Fait">${icon("check")}</button>
+        ${auto(d) ? `<div class="feels" role="group" aria-label="Ressenti ${setWord(d).toLowerCase()} ${j + 1}">${FEELS.map(([v, t]) => `<button data-act="setfeel" data-e="${i}" data-s="${j}" data-v="${v}" aria-pressed="${s.feel === v}">${t}</button>`).join("")}</div>` : ""}
       </div>`;
     })
     .join("");
@@ -68,12 +112,39 @@ function entryCard(state, d, e, i) {
       ${stepButton(state, d, e, i)}</div>
       <button class="iconbtn" data-act="edit" data-e="${i}" aria-label="Modifier ${esc(e.name)}">${icon("pen")}</button></div>
     ${rows}
+    ${auto(d) && e.exId && !e.tag ? painRow(e, i) : ""}
     ${e.note ? `<p class="quote">${esc(e.note)}</p>` : ""}
     <div class="row between">
       <button class="add" data-act="addset" data-e="${i}">${icon("plus")}${d.layout === "circuit" ? "Tour" : "Série"}</button>
       ${e.sets.length > 1 ? `<button class="add muted" data-act="rmset" data-e="${i}">${icon("minus")}Retirer</button>` : ""}
     </div>
   </div>`;
+}
+
+// Douleur sur 10, à noter après l'exercice (0 par défaut). Au-dessus de PAIN_LIMIT : la version plus facile est proposée.
+function painRow(e, i) {
+  const v = e.pain || 0;
+  return `<div class="pain"><span class="small muted">Douleur <b class="num ${v > PAIN_LIMIT ? "bad" : ""}">${v}</b>/10</span>
+    <div class="painrow" role="group" aria-label="Douleur sur 10">${Array.from({ length: 11 }, (_, n) => `<button data-act="pain" data-e="${i}" data-v="${n}" aria-pressed="${n === v}" class="${n > PAIN_LIMIT ? "hi" : ""}">${n}</button>`).join("")}</div></div>`;
+}
+
+// Séance en paires : les exercices de chaque paire ensemble, sous leur titre et leur repos.
+function pairsBody(state, d, p) {
+  const used = new Set();
+  const card = (i) => (used.add(i), entryCard(state, d, d.entries[i], i));
+  const html = ((p && p.groups) || [])
+    .map((g) => {
+      const ids = d.entries.map((e, i) => (e.pair === g.id ? i : -1)).filter((i) => i >= 0);
+      if (!ids.length) return "";
+      const name = g.id === "FIN" ? "Fin" : g.id;
+      const how = ids.filter((i) => !d.entries[i].tag).length > 1 ? `alterne, repos ${clock(g.rest)} après la paire` : `repos ${clock(g.rest)}`;
+      return `<div class="pairbox${g.optional ? " opt" : ""}">
+        <div class="row between pairhead"><div class="grow"><p class="eyebrow">${esc(name)} · ${how}</p><p class="small muted">${esc(g.label)}</p></div>
+          <button class="btn quiet sm" data-act="rest" data-sec="${g.rest}" aria-label="Repos ${clock(g.rest)}">${icon("timer")}${clock(g.rest)}</button></div>
+        ${ids.map(card).join("")}</div>`;
+    })
+    .join("");
+  return html + d.entries.map((_, i) => (used.has(i) ? "" : card(i))).join("");
 }
 
 function countChip(d) {
@@ -96,7 +167,8 @@ export function render(root, state) {
     ${hasAlt(p) ? `<div class="seg"><button data-act="place" data-place="parc" aria-pressed="${d.place !== "maison"}">Dehors</button><button data-act="place" data-place="maison" aria-pressed="${d.place === "maison"}">Plan B maison</button></div>` : ""}
     ${checkList(d, p, "before")}
     ${p && d.layout === "circuit" ? `<p class="small muted">Circuit : enchaîne les exercices dans l'ordre, puis recommence.${p.rest ? ` ${esc(p.rest)}.` : ""}</p>` : ""}
-    ${d.entries.map((e, i) => entryCard(state, d, e, i)).join("")}
+    ${auto(d) ? `<p class="small muted">Alterne les deux exercices d'une paire, série par série. Le repos démarre tout seul quand la paire est faite. Note tes reps, ton ressenti, et une douleur si tu en as.</p>` : ""}
+    ${auto(d) ? pairsBody(state, d, p) : d.entries.map((e, i) => entryCard(state, d, e, i)).join("")}
     ${!d.entries.length ? `<div class="block"><p>Séance libre : ajoute tes exercices au fur et à mesure. À la fin, tu pourras la garder comme programme.</p></div>` : ""}
     <div class="row">
       <button class="btn quiet grow" data-act="addentry">${icon("plus")}Exercice</button>
@@ -117,7 +189,10 @@ export const inputs = {
   set(el) {
     const { e, s, f } = el.dataset;
     const v = f === "kg" ? Math.min(parse(el.value), 999) : Math.min(Math.round(parse(el.value)), 9999);
+    const ent = draft().entries[+e];
+    const was = ent.pair ? roundDone(draft(), ent.pair, roundIndex(draft(), +e, +s)) : true;
     store.draftSet(+e, +s, f, v);
+    restAfter(+e, +s, was);
     if (f === "n") el.closest(".set").querySelector(".tick").setAttribute("aria-pressed", v > 0);
     $("#ses-count").textContent = countChip(draft());
   },
@@ -141,6 +216,30 @@ function editSheet(i) {
   </div><button class="btn quiet wide" data-act="close">Fermer</button>`);
 }
 
+// Douleur au-dessus de la limite : la prochaine séance repasse d'office au niveau plus facile ;
+// s'il reste des séries aujourd'hui, on peut les finir tout de suite dans cette version.
+function painSheet(i, v) {
+  const state = store.getState();
+  const e = draft().entries[i];
+  const ex = e.exId && !e.tag ? findExercise(state, e.exId) : null;
+  const lvl = ex && ex.ladder ? levelOf(state, ex) : 0;
+  const prev = ex && ex.ladder && lvl > 0 ? stepView(ex.ladder[lvl - 1], draft().place === "maison") : null;
+  const left = e.sets.filter((x) => !(x.n > 0)).length;
+  openSheet(`<h2>Douleur ${v}/10</h2>
+    <p class="small">Arrête le mouvement s'il fait mal. ${prev ? `À la prochaine séance, l'app repasse à <b>${esc(prev.name)}</b>.` : "Tu es déjà au niveau le plus facile : garde-le, et parles-en à un pro si la douleur reste."}</p>
+    ${prev && left ? `<button class="btn main wide" data-act="pain-ease" data-e="${i}">Finir les ${plural(left, "série")} restantes en ${esc(prev.name)}</button>` : ""}
+    <button class="btn quiet wide" data-act="close">Compris</button>`);
+}
+
+// Ce que la progression a décidé pour la prochaine séance, annulable.
+function decisionsSheet(list) {
+  const moved = list.filter((d) => d.move === "up" || d.move === "down");
+  openSheet(`<h2>Prochaine séance</h2>
+    <div>${list.map((d) => `<div class="item">${icon(d.move === "up" ? "up" : d.move === "down" ? "down" : d.move === "plus" ? "plus" : "check")}<span class="grow small">${esc(decisionText(d))}</span><b class="num small">${d.targets.join(" · ")}</b></div>`).join("")}</div>
+    <button class="btn main wide" data-act="close">OK</button>
+    ${moved.length ? `<button class="link" data-act="undo-prog">Annuler ces changements de niveau</button>` : ""}`);
+}
+
 function finish(feel) {
   const note = ($("#feel-note") || {}).value || "";
   const wasFree = !!draft().free;
@@ -154,6 +253,11 @@ function finish(feel) {
       <button class="link" data-act="close">Non merci</button>`);
   }
   nav.go("today");
+  const decided = store.takeDecisions();
+  if (decided.length) {
+    decisionsSheet(decided);
+    return toast("Séance validée");
+  }
   const ready = store.getState().proposals.length;
   toast(ready ? "Séance validée. Un palier suivant est à portée : regarde dans Moi." : "Séance validée");
 }
@@ -163,11 +267,25 @@ export const actions = {
     const sug = +el.dataset.sug;
     const e = draft().entries[+el.dataset.e];
     if (!(e.sets[+el.dataset.s].n > 0) && !sug) return toast("Note d'abord ce que tu as fait");
+    const was = e.pair ? roundDone(draft(), e.pair, roundIndex(draft(), +el.dataset.e, +el.dataset.s)) : true;
     store.draftTick(+el.dataset.e, +el.dataset.s, sug);
+    restAfter(+el.dataset.e, +el.dataset.s, was);
+  },
+  setfeel: (el) => store.draftFeel(+el.dataset.e, +el.dataset.s, el.dataset.v),
+  pain(el) {
+    const i = +el.dataset.e;
+    const v = +el.dataset.v;
+    store.draftPain(i, v);
+    if (v > PAIN_LIMIT) painSheet(i, v);
+  },
+  "pain-ease"(el) {
+    store.draftEaseRest(+el.dataset.e);
+    closeSheet();
+    toast("Séries restantes en version plus facile");
   },
   addset: (el) => store.draftAddSet(+el.dataset.e),
   rmset: (el) => store.draftRemoveSet(+el.dataset.e),
-  rest: () => startRest(120),
+  rest: (el) => startRest(+el.dataset.sec || 120),
   "rest-stop": () => stopRest(),
   place(el) {
     const d = draft();
@@ -322,6 +440,11 @@ export const actions = {
       <button class="link" data-act="feel" data-v="">Valider sans répondre</button>`);
   },
   feel: (el) => finish(el.dataset.v || null),
+  "undo-prog"() {
+    store.undoDecisions();
+    closeSheet();
+    toast("Niveaux remis comme avant");
+  },
   "keep-ok"(el) {
     const name = $("#keep-name").value.trim();
     if (!name) return toast("Donne un nom au programme");

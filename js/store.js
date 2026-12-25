@@ -151,6 +151,21 @@ export function draftPain(ei, n) {
   touch();
   commit();
 }
+// Douleur en cours d'exercice : les séries pas encore faites passent au palier d'en dessous, juste aujourd'hui.
+export function draftEaseRest(ei) {
+  const d = state.draft;
+  const e = d.entries[ei];
+  const ex = e && e.exId ? findExercise(state, e.exId) : null;
+  const p = program();
+  if (!ex || !hasLadder(ex) || !p) return;
+  const lvl = levelOf(state, ex);
+  const left = e.sets.filter((x) => !(x.n > 0)).length;
+  if (!lvl || !left) return;
+  e.sets = e.sets.filter((x) => x.n > 0);
+  d.entries.splice(ei + 1, 0, { ...entryFor(ex, lvl - 1, d.place === "maison", left, "extra"), eased: true });
+  touch();
+  commit();
+}
 export function draftCheck(id, on) {
   state.draft.checks[id] = on;
   touch();

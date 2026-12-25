@@ -16,7 +16,8 @@ import { nextInRotation } from "../core/sessions-ab.js";
 
 const EXPORT_EVERY = 30; // jours
 const FEEL = { easy: "Facile", ok: "Bien", hard: "Dur" };
-let slide = null; // carte affichée dans le carrousel (null : le dernier programme lancé)
+let slide = null; // carte affichée dans le carrousel (null : la séance A/B du jour, sinon le dernier programme lancé)
+let slideFor; // séance A/B proposée quand la carte a été choisie : si elle change, on y revient
 
 // ---------- La semaine ----------
 function ring(pct) {
@@ -67,8 +68,10 @@ function lastDate(state, programId) {
 function carousel(state, firstOpen) {
   const list = slides(state);
   if (!list.length) return "";
+  const turnId = nextInRotation(state);
+  if (turnId !== slideFor) (slide = null), (slideFor = turnId);
   if (slide === null || slide >= list.length) {
-    const lastId = nextInRotation(state) || (list[0] && state.settings.lastProgram[list[0].a.id]);
+    const lastId = turnId || (list[0] && state.settings.lastProgram[list[0].a.id]);
     slide = Math.max(0, list.findIndex((s) => s.kind === "prog" && s.p.id === lastId));
   }
   const s = list[slide];
