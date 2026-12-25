@@ -143,12 +143,12 @@ export function keyFigures(state) {
   return { sessions: state.sessions.length + state.runs.length, streak: streak(state), records: milestones(state).filter((m) => m.kind === "record" || m.kind === "step").length };
 }
 
-// Points d'une courbe par exercice : total par séance du palier principal.
-export function exercisePoints(state, exId) {
+// Points d'une courbe par exercice, palier principal : total par séance, ou meilleure série (`best`).
+export function exercisePoints(state, exId, best = false) {
   return state.sessions
     .map((s) => ({ s, e: s.entries.find((x) => x.exId === exId && !x.tag && filled(x.sets) > 0) }))
     .filter((x) => x.e)
-    .map(({ s, e }) => ({ date: s.date, y: e.loaded ? topKg(e.sets) : total(e.sets), seg: `${e.stepId}${e.home ? "h" : ""}`, label: e.name }));
+    .map(({ s, e }) => ({ date: s.date, y: e.loaded ? topKg(e.sets) : best ? Math.max(...e.sets.map((x) => x.n || 0)) : total(e.sets), seg: `${e.stepId}${e.home ? "h" : ""}`, label: e.name }));
 }
 
 // ---------- Onglet Stats ----------

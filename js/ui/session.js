@@ -2,7 +2,8 @@
 import { prettyDate, today } from "../core/dates.js";
 import { activity } from "../core/catalog.js";
 import { extrasOf, filled, findExercise, findProgram, levelOf, stepView } from "../core/model.js";
-import { lastPerf, setsText } from "../core/stats.js";
+import { exercisePoints, lastPerf, setsText } from "../core/stats.js";
+import { lineChart } from "./charts.js";
 import * as store from "../store.js";
 import { $, closeSheet, esc, fr, nav, openSheet, plural, startRest, stopRest, toast, unitLabel } from "./dom.js";
 import { icon, picto } from "./icons.js";
@@ -205,7 +206,9 @@ function editSheet(i) {
   const d = draft();
   const e = d.entries[i];
   const inProg = !!(e.exId && program());
-  openSheet(`<div class="row">${picto(pictoOf(e.name))}<h2 class="grow">${esc(e.name)}</h2></div><div class="menu">
+  const pts = auto(d) && e.exId ? exercisePoints(store.getState(), e.exId, true) : [];
+  const chart = pts.length > 1 ? `<p class="small muted">Meilleure série par séance · un trait = changement de niveau</p>${lineChart(pts, { label: `Progression, ${e.name}` })}` : "";
+  openSheet(`<div class="row">${picto(pictoOf(e.name))}<h2 class="grow">${esc(e.name)}</h2></div>${chart}<div class="menu">
     ${inProg ? `<button data-act="s-swap-prog" data-e="${i}">${icon("swap")}<span>Remplacer dans le programme<small>Pour cette séance et les suivantes</small></span></button>` : ""}
     <button data-act="s-swap" data-e="${i}">${icon("timer")}<span>Remplacer juste aujourd'hui<small>Le programme ne change pas</small></span></button>
     <button data-act="s-count" data-e="${i}">${icon("rows")}<span>Nombre de ${d.layout === "circuit" ? "tours" : "séries"}</span></button>

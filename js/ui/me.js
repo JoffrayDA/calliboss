@@ -56,12 +56,14 @@ function proposalSheet(exId) {
 // ---------- Progrès ----------
 function ladderRow(state, ex) {
   const lvl = levelOf(state, ex);
+  const prog = programOfExercise(state, ex.id);
+  const best = !!prog && prog.layout === "pairs"; // séance en paires : la meilleure série dit mieux le progrès
   const path = ex.ladder.map((_, k) => `${k ? `<u class="${k <= lvl ? "done" : ""}"></u>` : ""}<b class="${k < lvl ? "done" : k === lvl ? "here" : ""}"></b>`).join("");
   let detail = "";
   if (open.has(ex.id)) {
     const next = ex.ladder[lvl + 1];
     const extras = extrasOf(state, ex);
-    const pts = exercisePoints(state, ex.id);
+    const pts = exercisePoints(state, ex.id, best);
     const last = state.sessions
       .flatMap((s) => s.entries.filter((e) => e.exId === ex.id).map((e) => ({ date: s.date, e })))
       .slice(-4)
@@ -73,11 +75,11 @@ function ladderRow(state, ex) {
       </div>
       ${extras.map((j) => `<p class="small muted">${esc(ex.ladder[j].name)} : en plus à chaque séance.</p><button class="link" data-act="m-also" data-ex="${ex.id}" data-level="${j}">Ne plus faire ${esc(ex.ladder[j].name)} en plus</button>`).join("")}
       ${next && !extras.includes(lvl + 1) ? `<button class="link" data-act="m-trans" data-ex="${ex.id}" data-on="1">Faire aussi ${esc(next.name)} à chaque séance</button>` : ""}
-      ${pts.length > 1 ? `<p class="small muted">Total par séance</p>${lineChart(pts, { label: `Total par séance, ${ex.name}` })}` : ""}
+      ${pts.length > 1 ? `<p class="small muted">${best ? "Meilleure série par séance · un trait = changement de niveau" : "Total par séance"}</p>${lineChart(pts, { label: `${best ? "Meilleure série" : "Total"} par séance, ${ex.name}` })}` : ""}
       ${last.length ? `<div>${last.map(({ date, e }) => `<div class="item"><span class="when">${esc(shortDate(date))}</span><span class="grow muted">${esc(e.name)}</span><b class="num">${esc(setsText(e.sets, e.loaded))}</b></div>`).join("")}</div>` : ""}`;
   }
   return `<div class="prog"><button class="prog-head row" data-act="m-open" data-ex="${ex.id}" aria-expanded="${open.has(ex.id)}">
-      <span class="grow"><b>${esc(ex.name)}</b><br><span class="small muted">${esc(ex.ladder[lvl].name)} · palier ${lvl + 1} sur ${ex.ladder.length}</span></span>
+      <span class="grow"><b>${esc(ex.name)}</b><br><span class="small muted">${best ? `${esc(prog.name)} · ` : ""}${esc(ex.ladder[lvl].name)} · palier ${lvl + 1} sur ${ex.ladder.length}</span></span>
       <span class="path">${path}</span></button>${detail}</div>`;
 }
 function plainRow(state, ex) {
